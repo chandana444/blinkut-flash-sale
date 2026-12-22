@@ -54,6 +54,102 @@ paths:
             Retry-After:
               description: Seconds to wait before retrying
               schema: {type: integer, minimum: 1}
+  /api/cart/reserve/nearest:
+    post:
+      summary: Reserve from the closest store with stock
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id, qty, latitude, longitude]
+              properties:
+                product_id: {type: string}
+                qty: {type: integer, minimum: 1}
+                latitude: {type: number, minimum: -90, maximum: 90}
+                longitude: {type: number, minimum: -180, maximum: 180}
+      responses:
+        '200':
+          description: Reservation at the closest available store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reservation_id: {type: string, format: uuid}
+                  store_id: {type: string}
+                  distance_km: {type: number}
+        '400': {description: Invalid request}
+        '401': {description: Missing or invalid bearer token}
+        '409': {description: No store has enough stock}
+        '429':
+          description: Traffic limited
+          headers:
+            Retry-After:
+              schema: {type: integer}
+  /api/eval/stores:
+    post:
+      summary: Set a store location for evaluation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, latitude, longitude]
+              properties:
+                store_id: {type: string}
+                latitude: {type: number, minimum: -90, maximum: 90}
+                longitude: {type: number, minimum: -180, maximum: 180}
+      responses:
+        '200': {description: Location saved}
+        '400': {description: Invalid request}
+        '404': {description: Evaluation disabled}
+  /api/eval/stock:
+    get:
+      summary: Audit stock for an isolated load test
+      parameters:
+        - {in: query, name: store_id, required: true, schema: {type: string}}
+        - {in: query, name: product_id, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Stock totals
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: integer}
+                  held: {type: integer}
+                  confirmed: {type: integer}
+        '404': {description: Evaluation disabled or inventory missing}
+  /internal/restock/suggestions:
+    get:
+      summary: Suggest replenishment using recent confirmed sales
+      security: [{serviceKey: []}]
+      parameters:
+        - {in: query, name: windowMinutes, schema: {type: integer, minimum: 1, maximum: 1440, default: 60}}
+        - {in: query, name: horizonMinutes, schema: {type: integer, minimum: 1, maximum: 10080, default: 120}}
+      responses:
+        '200':
+          description: Store and product suggestions with positive replenishment quantities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    store_id: {type: string}
+                    product_id: {type: string}
+                    available: {type: integer}
+                    units_sold: {type: integer}
+                    units_per_minute: {type: number}
+                    suggested_units: {type: integer}
+        '400': {description: Invalid time window}
+        '401': {description: Invalid service key}
   /api/checkout:
     post:
       summary: Create an order for a reservation
@@ -166,6 +262,98 @@ paths:
                         token: {type: string}
         '400': {description: Invalid setup request}
         '404': {description: Evaluation setup disabled}
+  /api/notifications:
+    get:
+      summary: List the current customer's notifications
+      x-implementation-status: implemented
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Notifications for the current customer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [order_id, message]
+                  properties:
+                    order_id: {type: string, format: uuid}
+                    message: {type: string}
+        '401': {description: Missing or invalid bearer token}
+  /internal/reservations/{id}:
+    get:
+      summary: Look up a reservation for checkout
+      x-implementation-status: implemented
+      description: Returns the owner, lifecycle status and whether the expiry time is still in the future. A valid time alone does not mean the reservation is held.
+      security: [{serviceKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      responses:
+        '200':
+          description: Reservation found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationView'
+              example: {userId: '5bbd50c7-fc48-48dc-b543-cb2fd2056562', status: HELD, valid: true}
+        '400': {description: Invalid reservation UUID}
+        '401': {description: Missing or invalid service key}
+        '404': {description: Reservation not found}
+  /internal/ops/mcp:
+    post:
+      summary: Call the checkout operations MCP endpoint
+      x-implementation-status: implemented
+      description: >
+        Stateless JSON-RPC endpoint supporting initialize, ping, tools/list and
+        tools/call. Supply the service key and omit the Origin header. Notifications
+        without an id are accepted with HTTP 202. JSON-RPC method and parameter
+        errors use HTTP 200 with an error object.
+      security: [{serviceKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpRequest'
+            examples:
+              listTools:
+                value: {jsonrpc: '2.0', id: 1, method: tools/list}
+              analyzeCheckout:
+                value:
+                  jsonrpc: '2.0'
+                  id: 2
+                  method: tools/call
+                  params:
+                    name: analyze_checkout_errors
+                    arguments: {start: '2026-12-22T00:00:00Z', end: '2026-12-22T01:00:00Z'}
+      responses:
+        '200':
+          description: JSON-RPC result or method/parameter error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpResponse'
+              examples:
+                ping:
+                  value: {jsonrpc: '2.0', id: 1, result: {}}
+                invalidArguments:
+                  value:
+                    jsonrpc: '2.0'
+                    id: 2
+                    error: {code: -32602, message: Unknown tool}
+        '202': {description: Notification accepted without a response body}
+        '400':
+          description: Invalid JSON or invalid JSON-RPC request. Malformed JSON may use the framework error response.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/McpErrorResponse'
+                  - $ref: '#/components/schemas/FrameworkError'
+        '401': {description: Missing or invalid service key}
+        '403': {description: Origin header is present}
+        '500': {description: Internal processing error}
   /internal/reservations/{id}/confirm:
     post:
       summary: Confirm an unexpired hold
@@ -249,6 +437,195 @@ components:
       required: [reservation_id]
       properties:
         reservation_id: {type: string, format: uuid}
+    ReservationView:
+      type: object
+      required: [userId, status, valid]
+      properties:
+        userId:
+          type: string
+          nullable: true
+          description: Owner ID. Older reservations may have no owner.
+        status: {type: string, enum: [HELD, CONFIRMED, RELEASED]}
+        valid:
+          type: boolean
+          description: Whether expires_at is later than the current database time.
+    McpId:
+      description: JSON-RPC request identifier, echoed in the response.
+      anyOf:
+        - {type: string, nullable: true}
+        - {type: number, nullable: true}
+    FrameworkError:
+      type: object
+      description: Spring Boot error response for malformed HTTP requests.
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        error: {type: string}
+        path: {type: string}
+    McpRequest:
+      type: object
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc: {type: string, enum: ['2.0']}
+        id:
+          $ref: '#/components/schemas/McpId'
+        method:
+          type: string
+          description: Supported methods are initialize, ping, tools/list and tools/call.
+        params:
+          type: object
+          description: Method parameters. For tools/call, supply name and arguments.
+          additionalProperties: true
+          properties:
+            protocolVersion: {type: string}
+            capabilities: {type: object, additionalProperties: true}
+            clientInfo:
+              type: object
+              properties:
+                name: {type: string}
+                version: {type: string}
+            name: {type: string, enum: [analyze_checkout_errors]}
+            arguments:
+              $ref: '#/components/schemas/McpDiagnosticArguments'
+    McpDiagnosticArguments:
+      type: object
+      required: [start, end]
+      description: An increasing time window of at most 24 hours.
+      properties:
+        start: {type: string, format: date-time, description: Inclusive start}
+        end: {type: string, format: date-time, description: Exclusive end}
+    McpResponse:
+      oneOf:
+        - $ref: '#/components/schemas/McpSuccessResponse'
+        - $ref: '#/components/schemas/McpErrorResponse'
+    McpSuccessResponse:
+      type: object
+      required: [jsonrpc, id, result]
+      properties:
+        jsonrpc: {type: string, enum: ['2.0']}
+        id:
+          $ref: '#/components/schemas/McpId'
+        result:
+          oneOf:
+            - $ref: '#/components/schemas/McpInitializeResult'
+            - $ref: '#/components/schemas/McpToolsListResult'
+            - $ref: '#/components/schemas/McpToolCallResult'
+            - {type: object, maxProperties: 0, description: Ping result}
+    McpErrorResponse:
+      type: object
+      required: [jsonrpc, id, error]
+      properties:
+        jsonrpc: {type: string, enum: ['2.0']}
+        id:
+          $ref: '#/components/schemas/McpId'
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: integer, description: 'Examples include -32600, -32601 and -32602.'}
+            message: {type: string}
+    McpInitializeResult:
+      type: object
+      required: [protocolVersion, capabilities, serverInfo]
+      properties:
+        protocolVersion: {type: string, example: '2025-11-25'}
+        capabilities:
+          type: object
+          required: [tools]
+          properties:
+            tools: {type: object, additionalProperties: true}
+        serverInfo:
+          type: object
+          required: [name, version]
+          properties:
+            name: {type: string}
+            version: {type: string}
+    McpToolsListResult:
+      type: object
+      required: [tools]
+      properties:
+        tools:
+          type: array
+          items:
+            type: object
+            required: [name, description, inputSchema]
+            properties:
+              name: {type: string, enum: [analyze_checkout_errors]}
+              description: {type: string}
+              inputSchema:
+                type: object
+                description: JSON Schema for the tool arguments.
+                required: [type, required, properties]
+                properties:
+                  type: {type: string, enum: [object]}
+                  required:
+                    type: array
+                    items: {type: string}
+                  properties:
+                    type: object
+                    additionalProperties: true
+    McpToolCallResult:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: array
+          items:
+            type: object
+            required: [type, text]
+            properties:
+              type: {type: string, enum: [text]}
+              text:
+                type: string
+                description: JSON-serialized checkout diagnostics matching McpDiagnosticEvidence.
+                x-decoded-schema:
+                  $ref: '#/components/schemas/McpDiagnosticEvidence'
+    McpDiagnosticEvidence:
+      type: object
+      description: Decoded JSON in the tools/call text content. Observations may be incomplete if telemetry was dropped.
+      required: [start, end, request_metrics, error_breakdown, error_examples, recent_order_states, interpretation]
+      properties:
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        request_metrics:
+          type: object
+          required: [requests, errors, p95_ms]
+          properties:
+            requests: {type: integer}
+            errors: {type: integer}
+            p95_ms: {type: number}
+        error_breakdown:
+          type: array
+          items:
+            type: object
+            required: [route, status, count]
+            properties:
+              route: {type: string}
+              status: {type: integer}
+              detail: {type: string, nullable: true}
+              count: {type: integer}
+        error_examples:
+          type: array
+          items:
+            type: object
+            required: [observed_at, route, status, correlation_id]
+            properties:
+              observed_at: {type: string, format: date-time}
+              route: {type: string}
+              status: {type: integer}
+              detail: {type: string, nullable: true}
+              correlation_id: {type: string}
+        recent_order_states:
+          type: array
+          items:
+            type: object
+            required: [status, payment_state, mock_result, count]
+            properties:
+              status: {type: string, enum: [PENDING, CONFIRMED, CANCELLED]}
+              payment_state: {type: string, enum: [WAITING, SUCCEEDED, FAILED, REFUNDED]}
+              mock_result: {type: string, enum: [SUCCEEDED, FAILED, TIMEOUT]}
+              count: {type: integer}
+        interpretation: {type: string}
     Order:
       type: object
       required: [id, status]
