@@ -20,3 +20,24 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
 );
 
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS user_id TEXT;
+
+CREATE TABLE IF NOT EXISTS purchase_orders (
+    id UUID PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    reservation_id UUID NOT NULL UNIQUE,
+    idempotency_key TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('PENDING', 'CONFIRMED', 'CANCELLED')),
+    payment_state TEXT NOT NULL CHECK (payment_state IN ('WAITING', 'SUCCEEDED', 'FAILED', 'REFUNDED')),
+    mock_result TEXT NOT NULL CHECK (mock_result IN ('SUCCEEDED', 'FAILED', 'TIMEOUT')),
+    payment_due_at TIMESTAMPTZ NOT NULL,
+    deadline TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (user_id, idempotency_key)
+);
+CREATE TABLE IF NOT EXISTS payment_webhook_events (
+    event_id UUID PRIMARY KEY,
+    order_id UUID NOT NULL REFERENCES purchase_orders(id),
+    received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orders_pending_idx ON purchase_orders (status, payment_state, deadline);

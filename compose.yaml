@@ -25,6 +25,10 @@ services:
       DB_USER: blinkut
       DB_PASSWORD: localdev
       SERVICE_KEY: ${SERVICE_KEY:-local-development-service-key}
+      INVENTORY_URL: http://inventory:8080
+      CHECKOUT_URL: http://localhost:8080
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      MOCK_PAYMENT_MODE: ${MOCK_PAYMENT_MODE:-mixed}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
       SPRING_SQL_INIT_MODE: always
       SERVICE_ROLE: inventory

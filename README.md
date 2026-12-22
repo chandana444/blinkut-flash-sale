@@ -28,8 +28,23 @@ Internal inventory routes require the `X-Service-Key` header matching `SERVICE_K
 
 ## Progress
 
-Reservation uses a conditional SQL update and inserts the hold in one transaction. Checkout and notification are process skeletons. Reservation expiry runs every five seconds and returns held stock once. Internal confirm and release methods are available for the checkout integration. Payment, checkout ownership enforcement, event publishing, read model and monitoring remain for later days. The catalog currently reads inventory directly.
+Reservation uses a conditional SQL update and inserts the hold in one transaction. Checkout processes orders with a simulated payment worker. Notification remains a process skeleton. Reservation expiry runs every five seconds and returns held stock once. Internal confirm and release methods are available for the checkout integration. Event publishing, the catalog read model and monitoring remain for later days. The catalog currently reads inventory directly.
 
 ## AI usage
 
 AI assisted with initial project scaffolding and explanations. Review the implementation and record subsequent usage here.
+
+## Checkout and mock payments
+
+Send `POST http://localhost:8083/api/checkout` with the customer bearer token, an
+`Idempotency-Key` header and `{"reservation_id":"<uuid>"}`. Poll
+`GET /api/orders/<uuid>` on port 8083 with the same token.
+
+The mock worker sends a signed webhook after a short delay. Set
+`MOCK_PAYMENT_MODE` to `success`, `failure`, `timeout` or `mixed` when
+starting Compose. Orders time out after 30 seconds. The worker retries inventory
+transitions from persisted order state after restarts.
+
+Compose defaults to the challenge webhook test secret for local testing.
+Set `WEBHOOK_SECRET` privately for deployment. Payment refunds are simulated
+through the recorded payment state.

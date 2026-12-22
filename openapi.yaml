@@ -57,7 +57,7 @@ paths:
   /api/checkout:
     post:
       summary: Create an order for a reservation
-      x-implementation-status: planned
+      x-implementation-status: implemented
       security: [{bearerAuth: []}]
       parameters:
         - in: header
@@ -93,7 +93,7 @@ paths:
   /api/payments/webhook:
     post:
       summary: Receive a mock payment result
-      x-implementation-status: planned
+      x-implementation-status: implemented
       description: >
         Verify HMAC-SHA256 using the raw request body and the timestamp joined
         with a period. Header format is t=<unix seconds>,v1=<hex digest>.
@@ -116,7 +116,7 @@ paths:
   /api/orders/{id}:
     get:
       summary: Get the current status of an order
-      x-implementation-status: planned
+      x-implementation-status: implemented
       security: [{bearerAuth: []}]
       parameters:
         - $ref: '#/components/parameters/OrderId'
