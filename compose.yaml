@@ -16,6 +16,9 @@ services:
       retries: 20
   redis:
     image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
     ports:
       - "127.0.0.1:16379:6379"
   inventory:
@@ -25,10 +28,17 @@ services:
       DB_USER: blinkut
       DB_PASSWORD: localdev
       SERVICE_KEY: ${SERVICE_KEY:-local-development-service-key}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       INVENTORY_URL: http://inventory:8080
       CHECKOUT_URL: http://localhost:8080
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
       MOCK_PAYMENT_MODE: ${MOCK_PAYMENT_MODE:-mixed}
+      TRAFFIC_ENABLED: ${TRAFFIC_ENABLED:-true}
+      ADMISSIONS_PER_SECOND: ${ADMISSIONS_PER_SECOND:-50}
+      REQUESTS_PER_USER_SECOND: ${REQUESTS_PER_USER_SECOND:-10}
+      MAX_INFLIGHT: ${MAX_INFLIGHT:-32}
+      CATALOG_CACHE_SECONDS: ${CATALOG_CACHE_SECONDS:-2}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
       SPRING_SQL_INIT_MODE: always
       SERVICE_ROLE: inventory
@@ -72,5 +82,23 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+  grafana:
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-localdev}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
 volumes:
   postgres_data:
+  redis_data:
