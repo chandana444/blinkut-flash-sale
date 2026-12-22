@@ -1,5 +1,6 @@
 package com.blinkut.inventory;
 
+import com.blinkut.events.Outbox;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -12,9 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnProperty(name = "app.role", havingValue = "inventory")
 public class InventoryService {
     private final JdbcTemplate jdbc;
+    private final Outbox outbox;
 
-    public InventoryService(JdbcTemplate jdbc) {
+    public InventoryService(JdbcTemplate jdbc, Outbox outbox) {
         this.jdbc = jdbc;
+        this.outbox = outbox;
     }
 
     @Transactional
@@ -34,13 +37,14 @@ public class InventoryService {
             INSERT INTO reservations (id, store_id, product_id, qty, status, expires_at, user_id)
             VALUES (?, ?, ?, ?, 'HELD', now() + interval '5 minutes', ?)
             """, id, storeId, productId, qty, userId);
+        outbox.inventoryChanged(storeId, productId);
         return id;
     }
 
     @Transactional
     public boolean confirm(UUID reservationId) {
         return jdbc.update("""
-            UPDATE reservations SET status = 'CONFIRMED'
+            UPDATE reservations SET status = 'CONFIRMED', confirmed_at = clock_timestamp()
             WHERE id = ? AND status = 'HELD' AND expires_at > clock_timestamp()
             """, reservationId) == 1;
     }
@@ -61,6 +65,7 @@ public class InventoryService {
             UPDATE inventory SET available = available + ?
             WHERE store_id = ? AND product_id = ?
             """, stock.qty(), stock.storeId(), stock.productId());
+        outbox.inventoryChanged(stock.storeId(), stock.productId());
         return true;
     }
 
@@ -84,6 +89,7 @@ public class InventoryService {
                 UPDATE inventory SET available = available + ?
                 WHERE store_id = ? AND product_id = ?
                 """, stock.qty(), stock.storeId(), stock.productId());
+            outbox.inventoryChanged(stock.storeId(), stock.productId());
         }
     }
 

@@ -3,6 +3,7 @@ package com.blinkut.checkout;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,14 +72,18 @@ public class OrderService {
             };
             default -> throw new IllegalStateException("Unknown mock payment mode");
         };
+        String correlation = MDC.get("correlation_id");
+        if (correlation == null) {
+            correlation = id.toString();
+        }
         int inserted = jdbc.update("""
             INSERT INTO purchase_orders
               (id, user_id, reservation_id, idempotency_key, status, payment_state,
-               mock_result, payment_due_at, deadline)
-            VALUES (?, ?, ?, ?, 'PENDING', 'WAITING', ?,
+               mock_result, correlation_id, payment_due_at, deadline)
+            VALUES (?, ?, ?, ?, 'PENDING', 'WAITING', ?, ?,
                     clock_timestamp() + interval '2 seconds', clock_timestamp() + interval '30 seconds')
             ON CONFLICT DO NOTHING
-            """, id, user, reservation, key, outcome);
+            """, id, user, reservation, key, outcome, correlation);
         if (inserted == 0) {
             existing = findByKey(user, key);
             if (existing != null) {

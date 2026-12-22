@@ -1,6 +1,7 @@
 package com.blinkut.checkout;
 
 import java.util.UUID;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -17,7 +18,14 @@ public class InventoryClient {
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(3000);
         client = RestClient.builder().baseUrl(url).requestFactory(factory)
-            .defaultHeader("X-Service-Key", key).build();
+            .defaultHeader("X-Service-Key", key)
+            .requestInterceptor((request, body, execution) -> {
+                String correlation = MDC.get("correlation_id");
+                if (correlation != null) {
+                    request.getHeaders().set("X-Correlation-ID", correlation);
+                }
+                return execution.execute(request, body);
+            }).build();
     }
 
     public record Reservation(String userId, String status, boolean valid) {}

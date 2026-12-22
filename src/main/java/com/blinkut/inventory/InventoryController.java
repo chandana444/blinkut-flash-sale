@@ -1,6 +1,8 @@
 package com.blinkut.inventory;
 
+import com.blinkut.auth.RequireAuthentication;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.blinkut.traffic.TrafficProtection;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotBlank;
@@ -11,12 +13,15 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 @RestController
+@RequireAuthentication(RequireAuthentication.Mode.CUSTOMER)
 @ConditionalOnProperty(name = "app.role", havingValue = "inventory")
 public class InventoryController {
     private final InventoryService inventory;
+    private final TrafficProtection traffic;
 
-    public InventoryController(InventoryService inventory) {
+    public InventoryController(InventoryService inventory, TrafficProtection traffic) {
         this.inventory = inventory;
+        this.traffic = traffic;
     }
 
     public record ReserveRequest(
@@ -27,8 +32,11 @@ public class InventoryController {
 
     @PostMapping("/api/cart/reserve")
     public Map<String, String> reserve(@Valid @RequestBody ReserveRequest request, HttpServletRequest httpRequest) {
-        return Map.of("reservation_id", inventory.reserve(
-            request.storeId(), request.productId(), request.qty(), (String) httpRequest.getAttribute("userId")).toString());
+        String user = (String) httpRequest.getAttribute("userId");
+        try (var permit = traffic.enter(user, "reserve", request.storeId(), request.productId())) {
+            return Map.of("reservation_id", inventory.reserve(
+                request.storeId(), request.productId(), request.qty(), user).toString());
+        }
     }
 
     @ExceptionHandler(InventoryService.SoldOutException.class)

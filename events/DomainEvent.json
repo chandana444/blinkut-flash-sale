@@ -1,18 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "OrderConfirmed",
+  "title": "DomainEvent",
   "type": "object",
   "required": [
     "event_id",
     "event_type",
-    "store_id",
-    "product_id",
+    "aggregate_id",
     "sequence",
     "occurred_at",
     "correlation_id",
-    "reservation_id",
-    "qty",
-    "order_id"
+    "data"
   ],
   "properties": {
     "event_id": {
@@ -20,12 +17,13 @@
       "format": "uuid"
     },
     "event_type": {
-      "const": "OrderConfirmed"
+      "type": "string",
+      "enum": [
+        "InventoryChanged",
+        "OrderCompleted"
+      ]
     },
-    "store_id": {
-      "type": "string"
-    },
-    "product_id": {
+    "aggregate_id": {
       "type": "string"
     },
     "sequence": {
@@ -39,17 +37,8 @@
     "correlation_id": {
       "type": "string"
     },
-    "reservation_id": {
-      "type": "string",
-      "format": "uuid"
-    },
-    "qty": {
-      "type": "integer",
-      "minimum": 1
-    },
-    "order_id": {
-      "type": "string",
-      "format": "uuid"
+    "data": {
+      "type": "object"
     }
   }
 }

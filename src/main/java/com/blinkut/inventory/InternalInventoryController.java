@@ -1,5 +1,6 @@
 package com.blinkut.inventory;
 
+import com.blinkut.auth.RequireAuthentication;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@RequireAuthentication(RequireAuthentication.Mode.SERVICE)
 @ConditionalOnProperty(name = "app.role", havingValue = "inventory")
 public class InternalInventoryController {
     private final InventoryService inventory;
