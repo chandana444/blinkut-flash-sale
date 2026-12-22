@@ -50,7 +50,7 @@ services:
           name: blinkut-demo-redis
           property: connectionString
       - key: EVAL_ENABLED
-        value: "true"
+        value: "false"
 
   - type: web
     name: blinkut-demo-catalog
