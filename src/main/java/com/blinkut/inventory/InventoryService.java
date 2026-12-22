@@ -1,11 +1,15 @@
 package com.blinkut.inventory;
 
+import java.util.List;
 import java.util.UUID;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@ConditionalOnProperty(name = "app.role", havingValue = "inventory")
 public class InventoryService {
     private final JdbcTemplate jdbc;
 
@@ -32,6 +36,58 @@ public class InventoryService {
             """, id, storeId, productId, qty);
         return id;
     }
+
+    @Transactional
+    public boolean confirm(UUID reservationId) {
+        return jdbc.update("""
+            UPDATE reservations SET status = 'CONFIRMED'
+            WHERE id = ? AND status = 'HELD' AND expires_at > clock_timestamp()
+            """, reservationId) == 1;
+    }
+
+    @Transactional
+    public boolean release(UUID reservationId) {
+        List<HeldStock> released = jdbc.query("""
+            UPDATE reservations SET status = 'RELEASED'
+            WHERE id = ? AND status = 'HELD'
+            RETURNING store_id, product_id, qty
+            """, (rs, row) -> new HeldStock(rs.getString("store_id"),
+                rs.getString("product_id"), rs.getInt("qty")), reservationId);
+        if (released.isEmpty()) {
+            return false;
+        }
+        HeldStock stock = released.get(0);
+        jdbc.update("""
+            UPDATE inventory SET available = available + ?
+            WHERE store_id = ? AND product_id = ?
+            """, stock.qty(), stock.storeId(), stock.productId());
+        return true;
+    }
+
+    @Scheduled(fixedDelayString = "${app.expiry-interval-ms:5000}")
+    @Transactional
+    public void expireReservations() {
+        List<HeldStock> expired = jdbc.query("""
+            UPDATE reservations SET status = 'RELEASED'
+            WHERE id IN (
+                SELECT id FROM reservations
+                WHERE status = 'HELD' AND expires_at <= clock_timestamp()
+                ORDER BY expires_at
+                LIMIT 100
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING store_id, product_id, qty
+            """, (rs, row) -> new HeldStock(rs.getString("store_id"),
+                rs.getString("product_id"), rs.getInt("qty")));
+        for (HeldStock stock : expired) {
+            jdbc.update("""
+                UPDATE inventory SET available = available + ?
+                WHERE store_id = ? AND product_id = ?
+                """, stock.qty(), stock.storeId(), stock.productId());
+        }
+    }
+
+    private record HeldStock(String storeId, String productId, int qty) {}
 
     public static class SoldOutException extends RuntimeException {}
 }
