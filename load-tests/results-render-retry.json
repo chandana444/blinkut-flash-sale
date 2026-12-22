@@ -1,0 +1,50 @@
+{
+  "target": "https://blinkut-demo-inventory.onrender.com",
+  "environment": "Render free plan, Singapore",
+  "date_utc": "2026-12-22",
+  "configuration_commit": "17cd6f9",
+  "redis_timeout_requested": "2s",
+  "deployment_setting_independently_verified": false,
+  "virtual_users": 100,
+  "requested_iterations": 3000,
+  "stock": 1000,
+  "max_duration": "5m",
+  "iterations_completed": 3000,
+  "requests_per_second": 27.683372904033092,
+  "p95_ms": 8000.5685882,
+  "error_rate": 0.011658894070619586,
+  "accepted": 402,
+  "sold_out": 0,
+  "shed": 2563,
+  "oversell_units": 0,
+  "checks_passed": 2967,
+  "checks_failed": 35,
+  "unexpected_statuses": {
+    "503": 7,
+    "0": 28
+  },
+  "sample_correlation_ids": [
+    "32a9f81f-1f73-418c-a984-36d27782dd1d",
+    "b9af7cab-c7fa-492d-b36b-63c9198b3c93",
+    "a2672498-f817-4837-96e4-2206c4a0abf0",
+    "7bd55d40-a6e9-44fd-9514-c0692a2e8bc4",
+    "a8040deb-dd22-42c9-8181-704d9ba486a2"
+  ],
+  "thresholds": {
+    "http_req_failed": {
+      "rate<0.01": false
+    },
+    "checks": {
+      "rate==1": false
+    },
+    "oversell_units": {
+      "count==0": true
+    }
+  },
+  "client_timeout_count": 28,
+  "http_503_count": 7,
+  "error_code_counts": {
+    "1050": 28,
+    "1503": 7
+  }
+}

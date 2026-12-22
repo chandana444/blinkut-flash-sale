@@ -137,6 +137,11 @@ The Render runs are recorded in `load-tests/results-render-initial.json` and
 The second completed 3,000 iterations with 100 virtual users and zero oversell
 units. One reservation response failed the strict response check, so the
 100% check threshold failed. See the reports for latency and error rates.
+A subsequent run after requesting a 2 second Redis timeout is recorded in
+`load-tests/results-render-retry.json`. It completed 3,000 iterations with
+zero oversell, seven HTTP 503 responses and 28 client timeouts. Both response
+thresholds failed. The Render setting was pushed in the Blueprint; its live
+value was not independently verified during the run.
 Use `MAX_DURATION=5m` for a longer run. Render free plan results reflect that
 deployment and the network conditions during the run.
 
