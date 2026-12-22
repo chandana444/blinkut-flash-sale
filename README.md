@@ -28,7 +28,7 @@ Internal inventory routes require the `X-Service-Key` header matching `SERVICE_K
 
 ## Progress
 
-Reservation uses a conditional SQL update and inserts the hold in one transaction. Checkout processes orders with a simulated payment worker. Notification remains a process skeleton. Reservation expiry runs every five seconds and returns held stock once. Internal confirm and release methods are available for the checkout integration. Event publishing, the catalog read model and monitoring remain for later days. The catalog currently reads inventory directly.
+Reservation uses a conditional SQL update and inserts the hold in one transaction. Checkout processes orders with a simulated payment worker. The notification worker consumes order events and stores messages. Reservation expiry runs every five seconds and returns held stock once. Internal confirm and release methods are available for the checkout integration. The outbox publishes inventory and order events to Redis Streams. Catalog reads a PostgreSQL projection updated by the event consumer. Traffic protection and monitoring are available through Compose.
 
 ## AI usage
 
@@ -48,3 +48,124 @@ transitions from persisted order state after restarts.
 Compose defaults to the challenge webhook test secret for local testing.
 Set `WEBHOOK_SECRET` privately for deployment. Payment refunds are simulated
 through the recorded payment state.
+
+## Event pipeline
+
+Inventory changes and final order transitions write an outbox event in the
+same database transaction. Publishers deliver events to the `blinkut:events`
+Redis stream. Consumers store their cursor and processed event IDs with their
+database changes. Inventory versions prevent older events from replacing newer
+catalog stock.
+
+Read notifications with `GET http://localhost:8084/api/notifications` using
+the customer bearer token. Catalog and notifications may take a few seconds to
+reflect a change.
+
+### Replay
+
+Run these commands from the project directory during local maintenance.
+
+- `bash scripts/replay-events.sh republish` republishes retained outbox events.
+- `bash scripts/replay-events.sh reset-cursors` makes consumers reread the stream while retaining duplicate protection.
+- `bash scripts/replay-events.sh rebuild-catalog` clears the catalog projection and its deduplication records, then restarts catalog consumption from the beginning of the stream.
+
+If Redis data was lost, republish the retained outbox and reset cursors. Rebuild
+the catalog if its projection also needs reconstruction. A rebuild temporarily
+leaves catalog results incomplete. Event schemas live in `events/`.
+
+## Traffic protection and monitoring
+
+Reservation and checkout requests use a Redis per-user rate limit. Flash
+reservations also enter a per-product FIFO waiting room. A limited request
+returns HTTP 429 with `Retry-After: 1`. Retry with the same user token. Each
+service also limits concurrent work and sheds excess requests.
+
+Configure `ADMISSIONS_PER_SECOND`, `REQUESTS_PER_USER_SECOND`,
+`MAX_INFLIGHT`, and `CATALOG_CACHE_SECONDS` through the Compose environment.
+Traffic protection fails closed when Redis is unavailable. Catalog reads fall
+back to the PostgreSQL projection when Redis is unavailable.
+
+Start the stack with `EVAL_ENABLED=true docker compose up --build -d`.
+Grafana is at http://localhost:3000 and Prometheus is at
+http://localhost:9090. Local Grafana login is `admin` with password
+`localdev` unless `GRAFANA_ADMIN_PASSWORD` is set. The Blinkut RED metrics
+dashboard shows request rate, server errors, p95 latency and limited requests.
+
+### Operations MCP
+
+The checkout service exposes a stateless JSON response MCP endpoint at
+`POST http://localhost:8083/internal/ops/mcp`. Supply `X-Service-Key`
+matching `SERVICE_KEY`. The local Compose default is
+`local-development-service-key`. Browser origins are rejected.
+
+Initialize the MCP client, then call `tools/list` and
+`tools/call` with the tool `analyze_checkout_errors`. Its arguments are
+`start` and `end` as ISO 8601 UTC timestamps, up to 24 hours apart. The
+tool returns recorded request counts, p95, error details, correlation IDs and
+recent order states. Compare with an earlier window to investigate a spike.
+
+Request observations are buffered and may be dropped under pressure or during
+a crash. Prometheus metrics remain available independently. Structured JSON
+logs include correlation IDs. Send `X-Correlation-ID` to choose one.
+
+## Load testing
+
+Run against your own test deployment with evaluation enabled. The script seeds
+an isolated store and audits stock after the run. Use Docker Desktop on macOS
+with the following command from the project directory.
+
+```bash
+EVAL_ENABLED=true docker compose up --build -d
+docker run --rm -e INVENTORY_URL=http://host.docker.internal:8081 \
+  -e VUS=100 -e ITERATIONS=3000 -e STOCK=1000 \
+  -v "$PWD/load-tests:/scripts:ro" -v "$PWD/load-results:/results" \
+  grafana/k6:0.57.0 run /scripts/flash-sale.js
+```
+
+Set `INVENTORY_URL` to the inventory base URL when testing another deployment.
+The report includes RPS, p95, unexpected error rate and oversell units.
+HTTP 409 and 429 are expected business responses and are counted separately.
+
+The recorded local runs in `load-tests/results-local.json` and
+`load-tests/results-protected-local.json` used 100 virtual users, 3,000
+iterations and 1,000 units. The first run used `TRAFFIC_ENABLED=false` on
+inventory to exercise database concurrency. The second used default protection.
+These short runs measure the local Docker environment. Repeat the test on the
+deployed link for deployment evidence.
+
+## Bonus features
+
+Register store coordinates with `POST /api/eval/stores` while evaluation is
+enabled. Send `POST /api/cart/reserve/nearest` with a bearer token and
+`product_id`, `qty`, `latitude` and `longitude`. The response includes
+the selected store, distance and reservation ID.
+
+Call `GET /internal/restock/suggestions?windowMinutes=60&horizonMinutes=120`
+with `X-Service-Key` for replenishment suggestions. The estimate uses confirmed
+units per minute, the target horizon and a 20% safety margin. Historical
+confirmations made before the sales timestamp migration are excluded.
+
+## Kubernetes
+
+Manifests in `deploy/kubernetes` require a Kubernetes cluster, an NGINX ingress
+controller, a reachable PostgreSQL database and Redis. Build and publish the
+application image to a registry accessible by the cluster, then replace the
+image in the four deployment manifests. Set Redis and database addresses for
+your environment.
+
+Create a private `blinkut-secrets` Secret containing `DB_URL`, `DB_USER`,
+`DB_PASSWORD`, `SERVICE_KEY` and `WEBHOOK_SECRET`. The challenge requires
+`whsec_aiopen_r2_test` as the test webhook secret on the evaluation deployment.
+Set `EVAL_ENABLED=true` in the ConfigMap for that deployment. Configure ingress
+DNS and TLS before sharing the public link.
+
+```bash
+kubectl create secret generic blinkut-secrets --from-env-file=deploy/kubernetes/secrets.env
+kubectl apply -k deploy/kubernetes
+kubectl rollout status deployment/inventory
+kubectl get ingress blinkut
+```
+
+Keep `secrets.env` private. The manifests were rendered locally with
+`kubectl kustomize`. Cluster deployment and public URL verification require an
+available cluster and registry.
