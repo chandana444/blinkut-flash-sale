@@ -1,0 +1,119 @@
+openapi: 3.0.3
+info:
+  title: Blinkut Flash Sale
+  version: 0.1.0
+  description: Target API contract. See README for implementation status.
+paths:
+  /api/stores/{storeId}/products:
+    get:
+      parameters:
+        - in: path
+          name: storeId
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Products at the store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    product_id: {type: string}
+                    available: {type: integer}
+  /api/cart/reserve:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, product_id, qty]
+              properties:
+                store_id: {type: string}
+                product_id: {type: string}
+                qty: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Stock held
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reservation_id: {type: string, format: uuid}
+        '409': {description: Sold out}
+        '429': {description: Load limited with Retry-After}
+  /api/checkout:
+    post:
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservation_id]
+              properties:
+                reservation_id: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Order with id and status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+  /api/payments/webhook:
+    post:
+      parameters:
+        - in: header
+          name: X-Signature
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Payment event accepted}
+        '401': {description: Invalid signature}
+  /api/orders/{id}:
+    get:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Order status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+  /api/eval/setup:
+    post:
+      description: Enabled only by deployment environment flag.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, product_id, stock, users]
+              properties:
+                store_id: {type: string}
+                product_id: {type: string}
+                stock: {type: integer, minimum: 0}
+                users: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Test users with id and token
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        id: {type: string}
+        status: {type: string}
