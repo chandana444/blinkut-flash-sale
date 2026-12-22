@@ -1,4 +1,9 @@
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:16379}
+      timeout: 500ms
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:15432/blinkut}
     username: ${DB_USER:blinkut}
@@ -16,3 +21,22 @@ app:
   checkout-url: ${CHECKOUT_URL:http://localhost:8083}
   webhook-secret: ${WEBHOOK_SECRET:}
   mock-payment-mode: ${MOCK_PAYMENT_MODE:mixed}
+  traffic-enabled: ${TRAFFIC_ENABLED:true}
+  admissions-per-second: ${ADMISSIONS_PER_SECOND:50}
+  requests-per-user-second: ${REQUESTS_PER_USER_SECOND:10}
+  max-inflight: ${MAX_INFLIGHT:32}
+  catalog-cache-seconds: ${CATALOG_CACHE_SECONDS:2}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+logging:
+  structured:
+    format:
+      console: logstash
