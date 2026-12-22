@@ -25,6 +25,7 @@ paths:
                     available: {type: integer}
   /api/cart/reserve:
     post:
+      security: [{bearerAuth: []}]
       requestBody:
         required: true
         content:
@@ -49,6 +50,7 @@ paths:
         '429': {description: Load limited with Retry-After}
   /api/checkout:
     post:
+      security: [{bearerAuth: []}]
       parameters:
         - in: header
           name: Idempotency-Key
@@ -81,6 +83,7 @@ paths:
         '401': {description: Invalid signature}
   /api/orders/{id}:
     get:
+      security: [{bearerAuth: []}]
       parameters:
         - in: path
           name: id
@@ -110,7 +113,23 @@ paths:
       responses:
         '200':
           description: Test users with id and token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        token: {type: string}
+        '404': {description: Evaluation setup disabled}
 components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+    serviceKey: {type: apiKey, in: header, name: X-Service-Key}
   schemas:
     Order:
       type: object

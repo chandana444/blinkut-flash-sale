@@ -1,23 +1,35 @@
 import concurrent.futures
 import json
-import subprocess
 import urllib.error
 import urllib.request
+import uuid
 
-def reserve(_):
-    body = json.dumps({"store_id": "day1-test", "product_id": "milk", "qty": 1}).encode()
-    request = urllib.request.Request("http://localhost:8081/api/cart/reserve", data=body,
-                                     headers={"Content-Type": "application/json"})
+base_url = "http://localhost:8081"
+store_id = "concurrency-" + uuid.uuid4().hex
+
+def post(path, body, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request(base_url + path, data=json.dumps(body).encode(), headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
-            return response.status
+            return response.status, json.load(response)
     except urllib.error.HTTPError as error:
-        return error.code
+        return error.code, None
 
-subprocess.run(["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "blinkut",
-                "-d", "blinkut", "-v", "ON_ERROR_STOP=1", "-c",
-                "INSERT INTO inventory VALUES ('day1-test','milk',5) ON CONFLICT (store_id,product_id) DO UPDATE SET available=5;"], check=True)
+status, setup = post("/api/eval/setup", {
+    "store_id": store_id, "product_id": "milk", "stock": 5, "users": 20
+})
+assert status == 200, "Enable EVAL_ENABLED=true for the inventory service"
+
+def reserve(user):
+    status, _ = post("/api/cart/reserve", {
+        "store_id": store_id, "product_id": "milk", "qty": 1
+    }, user["token"])
+    return status
+
 with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
-    results = list(pool.map(reserve, range(20)))
+    results = list(pool.map(reserve, setup["users"]))
 print("Successful:", results.count(200), "Sold out:", results.count(409))
 assert results.count(200) == 5 and results.count(409) == 15, results

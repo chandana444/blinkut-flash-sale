@@ -11,3 +11,4 @@ server:
 app:
   role: ${SERVICE_ROLE:inventory}
   eval-enabled: ${EVAL_ENABLED:false}
+  service-key: ${SERVICE_KEY:}

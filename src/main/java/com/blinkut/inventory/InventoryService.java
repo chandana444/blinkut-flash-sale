@@ -18,7 +18,7 @@ public class InventoryService {
     }
 
     @Transactional
-    public UUID reserve(String storeId, String productId, int qty) {
+    public UUID reserve(String storeId, String productId, int qty, String userId) {
         if (qty <= 0) {
             throw new IllegalArgumentException("Quantity must be positive");
         }
@@ -31,9 +31,9 @@ public class InventoryService {
         }
         UUID id = UUID.randomUUID();
         jdbc.update("""
-            INSERT INTO reservations (id, store_id, product_id, qty, status, expires_at)
-            VALUES (?, ?, ?, ?, 'HELD', now() + interval '5 minutes')
-            """, id, storeId, productId, qty);
+            INSERT INTO reservations (id, store_id, product_id, qty, status, expires_at, user_id)
+            VALUES (?, ?, ?, ?, 'HELD', now() + interval '5 minutes', ?)
+            """, id, storeId, productId, qty, userId);
         return id;
     }
 

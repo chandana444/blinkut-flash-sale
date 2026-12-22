@@ -13,3 +13,10 @@ CREATE TABLE IF NOT EXISTS reservations (
     expires_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (store_id, product_id) REFERENCES inventory(store_id, product_id)
 );
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token_hash CHAR(64) PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE
+);
+
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS user_id TEXT;
