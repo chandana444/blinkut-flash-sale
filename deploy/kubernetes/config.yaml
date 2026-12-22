@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blinkut-config
+data:
+  REDIS_HOST: redis
+  REDIS_PORT: '6379'
+  INVENTORY_URL: http://inventory:8080
+  CHECKOUT_URL: http://localhost:8080
+  EVAL_ENABLED: 'false'
+  MOCK_PAYMENT_MODE: mixed

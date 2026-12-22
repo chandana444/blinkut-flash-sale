@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inventory
+  template:
+    metadata:
+      labels:
+        app: inventory
+    spec:
+      containers:
+      - name: app
+        image: blinkut/flash-sale:0.1.0
+        ports:
+        - containerPort: 8080
+        env:
+        - name: SERVICE_ROLE
+          value: inventory
+        - name: SPRING_SQL_INIT_MODE
+          value: always
+        envFrom:
+        - configMapRef:
+            name: blinkut-config
+        - secretRef:
+            name: blinkut-secrets
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory
+spec:
+  selector:
+    app: inventory
+  ports:
+  - port: 8080
+    targetPort: 8080
