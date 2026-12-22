@@ -1,16 +1,17 @@
 openapi: 3.0.3
 info:
   title: Blinkut Flash Sale
-  version: 0.1.0
-  description: Target API contract. See README for implementation status.
+  version: 0.2.0
+  description: >
+    API contract for the flash sale. Operations marked planned describe the
+    intended behavior and are awaiting implementation.
 paths:
   /api/stores/{storeId}/products:
     get:
+      summary: List products and available stock at a store
+      x-implementation-status: implemented
       parameters:
-        - in: path
-          name: storeId
-          required: true
-          schema: {type: string}
+        - $ref: '#/components/parameters/StoreId'
       responses:
         '200':
           description: Products at the store
@@ -19,43 +20,51 @@ paths:
               schema:
                 type: array
                 items:
-                  type: object
-                  properties:
-                    product_id: {type: string}
-                    available: {type: integer}
+                  $ref: '#/components/schemas/Product'
   /api/cart/reserve:
     post:
+      summary: Temporarily reserve stock
+      x-implementation-status: partial
+      description: Rate limiting and the 429 response are planned.
       security: [{bearerAuth: []}]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [store_id, product_id, qty]
-              properties:
-                store_id: {type: string}
-                product_id: {type: string}
-                qty: {type: integer, minimum: 1}
+              $ref: '#/components/schemas/ReserveRequest'
       responses:
         '200':
-          description: Stock held
+          description: Stock held for five minutes
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  reservation_id: {type: string, format: uuid}
-        '409': {description: Sold out}
-        '429': {description: Load limited with Retry-After}
+                $ref: '#/components/schemas/Reservation'
+        '400': {description: Invalid request}
+        '401': {description: Missing or invalid bearer token}
+        '409':
+          description: Insufficient stock or unknown store and product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+        '429':
+          description: Request shed due to load (planned)
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              schema: {type: integer, minimum: 1}
   /api/checkout:
     post:
+      summary: Create an order for a reservation
+      x-implementation-status: planned
       security: [{bearerAuth: []}]
       parameters:
         - in: header
           name: Idempotency-Key
           required: true
-          schema: {type: string}
+          description: Reuse the same key for retries of the same request.
+          schema: {type: string, minLength: 1}
       requestBody:
         required: true
         content:
@@ -67,37 +76,65 @@ paths:
                 reservation_id: {type: string, format: uuid}
       responses:
         '200':
-          description: Order with id and status
+          description: Existing or newly created order
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Order'}
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400': {description: Invalid body or missing idempotency key}
+        '401': {description: Missing or invalid bearer token}
+        '404': {description: Reservation not found for this user}
+        '409': {description: Reservation unavailable or key reused with a different request}
+        '429':
+          description: Request shed due to load
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
   /api/payments/webhook:
     post:
+      summary: Receive a mock payment result
+      x-implementation-status: planned
+      description: >
+        Verify HMAC-SHA256 using the raw request body and the timestamp joined
+        with a period. Header format is t=<unix seconds>,v1=<hex digest>.
+        Reject invalid or stale signatures. Duplicate events must be safe.
       parameters:
         - in: header
           name: X-Signature
           required: true
           schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentResult'
       responses:
-        '200': {description: Payment event accepted}
-        '401': {description: Invalid signature}
+        '200': {description: Payment event accepted or already processed}
+        '400': {description: Invalid payment payload}
+        '401': {description: Invalid or expired signature}
   /api/orders/{id}:
     get:
+      summary: Get the current status of an order
+      x-implementation-status: planned
       security: [{bearerAuth: []}]
       parameters:
-        - in: path
-          name: id
-          required: true
-          schema: {type: string}
+        - $ref: '#/components/parameters/OrderId'
       responses:
         '200':
-          description: Order status
+          description: Order owned by the current user
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Order'}
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400': {description: Invalid order ID}
+        '401': {description: Missing or invalid bearer token}
+        '404': {description: Order not found for this user}
   /api/eval/setup:
     post:
-      description: Enabled only by deployment environment flag.
+      summary: Seed test stock and issue test users
+      x-implementation-status: implemented
+      description: Enabled only when EVAL_ENABLED is true. Sets available stock for the supplied store and product.
       requestBody:
         required: true
         content:
@@ -106,33 +143,134 @@ paths:
               type: object
               required: [store_id, product_id, stock, users]
               properties:
-                store_id: {type: string}
-                product_id: {type: string}
+                store_id: {type: string, minLength: 1}
+                product_id: {type: string, minLength: 1}
                 stock: {type: integer, minimum: 0}
-                users: {type: integer, minimum: 1}
+                users: {type: integer, minimum: 1, maximum: 10000}
       responses:
         '200':
-          description: Test users with id and token
+          description: Generated test users and bearer tokens
           content:
             application/json:
               schema:
                 type: object
+                required: [users]
                 properties:
                   users:
                     type: array
                     items:
                       type: object
+                      required: [id, token]
                       properties:
-                        id: {type: string}
+                        id: {type: string, format: uuid}
                         token: {type: string}
+        '400': {description: Invalid setup request}
         '404': {description: Evaluation setup disabled}
+  /internal/reservations/{id}/confirm:
+    post:
+      summary: Confirm an unexpired hold
+      x-implementation-status: implemented
+      security: [{serviceKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      responses:
+        '200':
+          description: Reservation confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '400': {description: Invalid UUID}
+        '401': {description: Invalid service key}
+        '409':
+          description: Reservation cannot be confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+  /internal/reservations/{id}/release:
+    post:
+      summary: Release a held reservation
+      x-implementation-status: implemented
+      security: [{serviceKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      responses:
+        '200':
+          description: Reservation released and stock returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '400': {description: Invalid UUID}
+        '401': {description: Invalid service key}
+        '409':
+          description: Reservation cannot be released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
     serviceKey: {type: apiKey, in: header, name: X-Service-Key}
+  parameters:
+    StoreId:
+      in: path
+      name: storeId
+      required: true
+      schema: {type: string}
+    OrderId:
+      in: path
+      name: id
+      required: true
+      schema: {type: string, format: uuid}
+    ReservationId:
+      in: path
+      name: id
+      required: true
+      schema: {type: string, format: uuid}
   schemas:
+    Product:
+      type: object
+      required: [product_id, available]
+      properties:
+        product_id: {type: string}
+        available: {type: integer, minimum: 0}
+    ReserveRequest:
+      type: object
+      required: [store_id, product_id, qty]
+      properties:
+        store_id: {type: string, minLength: 1}
+        product_id: {type: string, minLength: 1}
+        qty: {type: integer, minimum: 1}
+    Reservation:
+      type: object
+      required: [reservation_id]
+      properties:
+        reservation_id: {type: string, format: uuid}
     Order:
       type: object
+      required: [id, status]
       properties:
-        id: {type: string}
-        status: {type: string}
+        id: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [PENDING, CONFIRMED, CANCELLED]
+    PaymentResult:
+      type: object
+      required: [event_id, order_id, status]
+      properties:
+        event_id: {type: string, format: uuid}
+        order_id: {type: string, format: uuid}
+        status: {type: string, enum: [SUCCEEDED, FAILED]}
+    StatusResponse:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [CONFIRMED, RELEASED]}
+    ErrorMessage:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
