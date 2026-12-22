@@ -3,3 +3,6 @@ target/
 .idea/
 *.iml
 .DS_Store
+load-results/*
+!load-results/.gitkeep
+deploy/kubernetes/secrets.env

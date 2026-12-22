@@ -26,7 +26,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = {"app.role=inventory", "app.mock-payment-mode=success"})
+    properties = {"app.role=inventory", "app.mock-payment-mode=success", "app.events-enabled=false"})
 class OrderServiceTest {
     @Container
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");

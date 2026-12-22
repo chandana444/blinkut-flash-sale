@@ -24,7 +24,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = "app.events-enabled=false")
 class InventoryServiceTest {
     @Container
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");
@@ -39,6 +39,7 @@ class InventoryServiceTest {
 
     @Autowired InventoryService inventory;
     @Autowired JdbcTemplate jdbc;
+    @Autowired FulfillmentService fulfillment;
     private String store;
 
     @BeforeEach
@@ -129,6 +130,26 @@ class InventoryServiceTest {
         inventory.expireReservations();
         assertThat(status(id)).isEqualTo("RELEASED");
         assertThat(available()).isEqualTo(5);
+    }
+
+    @Test
+    void selectsNearbyStockAndSuggestsRestockingFromConfirmedSales() {
+        String nearby = UUID.randomUUID().toString();
+        String empty = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO store_locations VALUES (?, 0, 0), (?, 0.01, 0), (?, 0.02, 0)",
+            empty, nearby, store);
+        jdbc.update("INSERT INTO inventory (store_id, product_id, available) VALUES (?, 'milk', 0)", empty);
+        jdbc.update("INSERT INTO inventory (store_id, product_id, available) VALUES (?, 'milk', 5)", nearby);
+        var candidates = fulfillment.candidates("milk", 2, 0, 0);
+        assertThat(candidates.stream().filter(c -> c.storeId().equals(nearby) || c.storeId().equals(store))
+            .map(FulfillmentService.Candidate::storeId).toList()).containsExactly(nearby, store);
+        UUID reservation = inventory.reserve(nearby, "milk", 4, "customer");
+        assertThat(inventory.confirm(reservation)).isTrue();
+        var suggestion = fulfillment.suggestions(60, 120).stream()
+            .filter(item -> item.store_id().equals(nearby) && item.product_id().equals("milk"))
+            .findFirst().orElseThrow();
+        assertThat(suggestion.units_sold()).isEqualTo(4);
+        assertThat(suggestion.suggested_units()).isEqualTo(9);
     }
 
     private int available() {

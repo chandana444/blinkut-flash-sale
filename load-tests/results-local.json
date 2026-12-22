@@ -1,0 +1,9 @@
+{
+  "requests_per_second": 1185.6796979072972,
+  "p95_ms": 246.14180414999996,
+  "error_rate": 0,
+  "accepted": 1000,
+  "sold_out": 2000,
+  "shed": 0,
+  "oversell_units": 0
+}
