@@ -48,6 +48,14 @@ export default function (data) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.token },
     tags: { name: 'reserve' },
   });
+  if (![200, 409, 429].includes(response.status)) {
+    console.error(JSON.stringify({
+      event: 'unexpected_reservation_response',
+      status: response.status,
+      error_code: response.error_code,
+      correlation_id: response.headers['X-Correlation-Id'] || '',
+    }));
+  }
   accepted.add(response.status === 200 ? 1 : 0);
   soldOut.add(response.status === 409 ? 1 : 0);
   shed.add(response.status === 429 ? 1 : 0);
