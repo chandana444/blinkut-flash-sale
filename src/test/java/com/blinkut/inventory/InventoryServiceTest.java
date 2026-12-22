@@ -1,0 +1,142 @@
+package com.blinkut.inventory;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class InventoryServiceTest {
+    @Container
+    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+        registry.add("app.role", () -> "inventory");
+    }
+
+    @Autowired InventoryService inventory;
+    @Autowired JdbcTemplate jdbc;
+    private String store;
+
+    @BeforeEach
+    void seedStock() {
+        store = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO inventory (store_id, product_id, available) VALUES (?, 'milk', 5)", store);
+    }
+
+    @Test
+    void concurrentReservationsNeverOversell() throws Exception {
+        int customers = 20;
+        CountDownLatch ready = new CountDownLatch(customers);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(customers);
+        try {
+            List<Future<Boolean>> results = new ArrayList<>();
+            Callable<Boolean> reserve = () -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Start signal timed out");
+                }
+                try {
+                    inventory.reserve(store, "milk", 1, "customer");
+                    return true;
+                } catch (InventoryService.SoldOutException exception) {
+                    return false;
+                }
+            };
+            for (int i = 0; i < customers; i++) {
+                results.add(executor.submit(reserve));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            int successes = 0;
+            for (Future<Boolean> result : results) {
+                if (result.get(20, TimeUnit.SECONDS)) {
+                    successes++;
+                }
+            }
+            assertThat(successes).isEqualTo(5);
+            assertThat(available()).isZero();
+            assertThat(jdbc.queryForObject(
+                "SELECT COALESCE(SUM(qty), 0) FROM reservations WHERE store_id = ? AND status = 'HELD'",
+                Integer.class, store)).isEqualTo(5);
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void rejectsInvalidAndExcessiveQuantitiesWithoutChangingStock() {
+        assertThatThrownBy(() -> inventory.reserve(store, "milk", 0, "customer"))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> inventory.reserve(store, "milk", -1, "customer"))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> inventory.reserve(store, "milk", 6, "customer"))
+            .isInstanceOf(InventoryService.SoldOutException.class);
+        assertThat(available()).isEqualTo(5);
+    }
+
+    @Test
+    void confirmedReservationCannotBeReleased() {
+        UUID id = inventory.reserve(store, "milk", 2, "customer");
+        assertThat(inventory.confirm(id)).isTrue();
+        assertThat(inventory.confirm(id)).isFalse();
+        assertThat(inventory.release(id)).isFalse();
+        assertThat(available()).isEqualTo(3);
+        assertThat(status(id)).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void releaseReturnsStockOnlyOnce() {
+        UUID id = inventory.reserve(store, "milk", 2, "customer");
+        assertThat(inventory.release(id)).isTrue();
+        assertThat(inventory.release(id)).isFalse();
+        assertThat(inventory.confirm(id)).isFalse();
+        assertThat(available()).isEqualTo(5);
+        assertThat(status(id)).isEqualTo("RELEASED");
+    }
+
+    @Test
+    void expiredReservationCannotBeConfirmedAndReturnsStockOnce() {
+        UUID id = inventory.reserve(store, "milk", 3, "customer");
+        jdbc.update("UPDATE reservations SET expires_at = clock_timestamp() - interval '1 second' WHERE id = ?", id);
+        assertThat(inventory.confirm(id)).isFalse();
+        inventory.expireReservations();
+        inventory.expireReservations();
+        assertThat(status(id)).isEqualTo("RELEASED");
+        assertThat(available()).isEqualTo(5);
+    }
+
+    private int available() {
+        return jdbc.queryForObject(
+            "SELECT available FROM inventory WHERE store_id = ? AND product_id = 'milk'", Integer.class, store);
+    }
+
+    private String status(UUID id) {
+        return jdbc.queryForObject("SELECT status FROM reservations WHERE id = ?", String.class, id);
+    }
+}

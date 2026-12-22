@@ -14,6 +14,12 @@ Copy the returned token and reserve with `curl -X POST http://localhost:8081/api
 
 Run `python3 scripts/check-reservations.py` with evaluation enabled to repeat the concurrency check using test users.
 
+## Java tests
+
+With Docker running and Java 17 installed, run `mvn test`. Testcontainers starts a separate PostgreSQL container for the tests and removes it afterward.
+
+The tests cover concurrent reservations, invalid quantities, confirmation, repeated release and expiry. They use real PostgreSQL transactions.
+
 ## Authentication
 
 Customer requests use opaque bearer tokens. Only SHA-256 hashes are stored. Reservations record the authenticated user ID for checkout ownership checks.
