@@ -14,7 +14,7 @@ Reserve with `curl -X POST http://localhost:8081/api/cart/reserve -H 'Content-Ty
 
 ## Progress
 
-Reservation uses a conditional SQL update and inserts the hold in one transaction. Checkout and notification are process skeletons. Expiry, payment, authentication, event publishing, read model and monitoring remain for later days. The catalog currently reads inventory directly.
+Reservation uses a conditional SQL update and inserts the hold in one transaction. Checkout and notification are process skeletons. Reservation expiry runs every five seconds and returns held stock once. Internal confirm and release methods are available for the checkout integration. Payment, authentication, event publishing, read model and monitoring remain for later days. The catalog currently reads inventory directly.
 
 ## AI usage
 
