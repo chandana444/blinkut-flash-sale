@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
@@ -20,10 +22,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigurer {
     private final TokenService tokens;
     private final String serviceKey;
+    private final String evaluationKeyHash;
 
-    public RequestAuthentication(TokenService tokens, @Value("${app.service-key}") String serviceKey) {
+    public RequestAuthentication(TokenService tokens, @Value("${app.service-key}") String serviceKey,
+            @Value("${app.eval-access-key-hash}") String evaluationKeyHash) {
         this.tokens = tokens;
         this.serviceKey = serviceKey;
+        this.evaluationKeyHash = evaluationKeyHash;
     }
 
     @Override
@@ -53,6 +58,14 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
                 response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
                 return false;
             }
+        } else if (requirement.value() == RequireAuthentication.Mode.EVALUATION) {
+            String supplied = request.getHeader("X-Eval-Key");
+            if (evaluationKeyHash.isBlank() || supplied == null || supplied.length() > 256
+                    || !MessageDigest.isEqual(evaluationKeyHash.getBytes(StandardCharsets.UTF_8),
+                        sha256(supplied).getBytes(StandardCharsets.UTF_8))) {
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                return false;
+            }
         } else {
             String authorization = request.getHeader("Authorization");
             if (authorization == null || !authorization.startsWith("Bearer ")) {
@@ -67,5 +80,14 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
             request.setAttribute("userId", user);
         }
         return true;
+    }
+
+    private String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 }

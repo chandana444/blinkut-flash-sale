@@ -10,5 +10,5 @@ import java.lang.annotation.Target;
 public @interface RequireAuthentication {
     Mode value();
 
-    enum Mode { CUSTOMER, SERVICE }
+    enum Mode { CUSTOMER, SERVICE, EVALUATION }
 }

@@ -17,7 +17,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "app.role=inventory", "app.service-key=test-service-key",
-    "app.events-enabled=false", "app.traffic-enabled=false"
+    "app.events-enabled=false", "app.traffic-enabled=false", "app.eval-enabled=true",
+    "app.eval-access-key-hash=1fed00bce36558d84016344ad33d2da055d609928a20546eec3b9f58b6d0d580"
 })
 class InventoryHttpSecurityTest extends HttpSecuritySupport {
     @Container
@@ -32,6 +33,21 @@ class InventoryHttpSecurityTest extends HttpSecuritySupport {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired TokenService tokens;
+
+    @Test
+    void evaluationRoutesRequirePrivateKey() throws Exception {
+        String body = "{\"store_id\":\"" + UUID.randomUUID() + "\",\"product_id\":\"milk\",\"stock\":1,\"users\":1}";
+        for (String prefix : new String[] {"/api/eval", "/api/eval;probe"}) {
+            assertThat(request("POST", prefix + "/setup", Map.of(), body).statusCode()).isEqualTo(401);
+            assertThat(request("POST", prefix + "/setup", Map.of("X-Eval-Key", "wrong"), body).statusCode())
+                .isEqualTo(401);
+            assertThat(request("GET", prefix + "/stock?store_id=x&product_id=y", Map.of(), null).statusCode())
+                .isEqualTo(401);
+            assertThat(request("POST", prefix + "/stores", Map.of(), "{}").statusCode()).isEqualTo(401);
+        }
+        assertThat(request("POST", "/api/eval/setup", Map.of("X-Eval-Key", "test-evaluation-key"), body).statusCode())
+            .isEqualTo(200);
+    }
 
     @Test
     void serviceRoutesRequireKeyForEveryMatchedPath() throws Exception {

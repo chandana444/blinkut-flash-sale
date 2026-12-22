@@ -11,6 +11,8 @@ const base = __ENV.INVENTORY_URL || 'http://localhost:8081';
 const vus = Number(__ENV.VUS || 50);
 const iterations = Number(__ENV.ITERATIONS || 300);
 const stock = Number(__ENV.STOCK || 100);
+const evalKey = __ENV.EVAL_ACCESS_KEY || 'local-development-eval-key';
+const evalHeaders = { 'X-Eval-Key': evalKey };
 
 export const options = {
   scenarios: {
@@ -33,7 +35,7 @@ export function setup() {
   const store = 'k6-' + Date.now() + '-' + Math.random().toString(36).slice(2);
   const response = http.post(base + '/api/eval/setup', JSON.stringify({
     store_id: store, product_id: 'flash-item', stock, users: vus,
-  }), { headers: { 'Content-Type': 'application/json' }, tags: { name: 'setup' } });
+  }), { headers: { ...evalHeaders, 'Content-Type': 'application/json' }, tags: { name: 'setup' } });
   if (response.status !== 200) throw new Error('Evaluation setup failed: ' + response.status);
   return { store, users: response.json('users'), stock };
 }
@@ -54,7 +56,7 @@ export default function (data) {
 
 export function teardown(data) {
   const response = http.get(base + '/api/eval/stock?store_id=' + encodeURIComponent(data.store)
-    + '&product_id=flash-item', { tags: { name: 'audit' } });
+    + '&product_id=flash-item', { headers: evalHeaders, tags: { name: 'audit' } });
   const valid = check(response, { 'stock audit succeeded': r => r.status === 200 });
   if (!valid) {
     oversell.add(1);

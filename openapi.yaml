@@ -91,6 +91,7 @@ paths:
               schema: {type: integer}
   /api/eval/stores:
     post:
+      security: [{evaluationKey: []}]
       summary: Set a store location for evaluation
       requestBody:
         required: true
@@ -109,6 +110,7 @@ paths:
         '404': {description: Evaluation disabled}
   /api/eval/stock:
     get:
+      security: [{evaluationKey: []}]
       summary: Audit stock for an isolated load test
       parameters:
         - {in: query, name: store_id, required: true, schema: {type: string}}
@@ -228,6 +230,7 @@ paths:
         '404': {description: Order not found for this user}
   /api/eval/setup:
     post:
+      security: [{evaluationKey: []}]
       summary: Seed test stock and issue test users
       x-implementation-status: implemented
       description: Enabled only when EVAL_ENABLED is true. Sets available stock for the supplied store and product.
@@ -402,6 +405,7 @@ components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
     serviceKey: {type: apiKey, in: header, name: X-Service-Key}
+    evaluationKey: {type: apiKey, in: header, name: X-Eval-Key}
   parameters:
     StoreId:
       in: path

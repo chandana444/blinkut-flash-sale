@@ -14,7 +14,7 @@ The root `render.yaml` defines four Docker web services, PostgreSQL and Key Valu
 ## Demo flow
 
 1. Open the inventory URL at `/health`.
-2. Call `POST /api/eval/setup` on inventory with `{"store_id":"store1","product_id":"milk","stock":5,"users":1}`.
+2. Call `POST /api/eval/setup` on inventory with the private `X-Eval-Key` header and `{"store_id":"store1","product_id":"milk","stock":5,"users":1}`.
 3. Use the returned bearer token with `POST /api/cart/reserve` on inventory.
 4. Send the reservation ID to `POST /api/checkout` on checkout with the same token and an `Idempotency-Key` header.
 5. Poll `GET /api/orders/{id}` on checkout, then `GET /api/notifications` on notification.
@@ -25,7 +25,7 @@ Free web services can sleep after 15 minutes without incoming requests. Starting
 
 Render shares 750 free instance hours per workspace each month. Four services running continuously exceed that allowance. Free PostgreSQL expires after 30 days, and free Key Value loses its data on restart. Blinkut retains its outbox in PostgreSQL, but a lost stream can require republishing events and resetting consumer cursors.
 
-This Blueprint enables the public evaluation setup endpoint for an isolated demo database. It can reset stock and issue test tokens. Disable `EVAL_ENABLED` when the demo no longer needs it. For reliable judging access, use an always running plan and persistent Key Value, reviewing costs before upgrading.
+This Blueprint enables evaluation endpoints protected by `X-Eval-Key`. They can reset stock and issue test tokens. The server stores only the SHA-256 hash in `EVAL_ACCESS_KEY_HASH`. Keep the original key private. Disable `EVAL_ENABLED` when the demo no longer needs it. For reliable judging access, use an always running plan and persistent Key Value, reviewing costs before upgrading.
 
 The checkout service calls inventory over its public HTTPS URL because free web services cannot receive private network traffic. The service key protects internal routes.
 

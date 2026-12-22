@@ -1,6 +1,7 @@
 package com.blinkut.eval;
 
 import com.blinkut.auth.TokenService;
+import com.blinkut.auth.RequireAuthentication;
 import com.blinkut.events.Outbox;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
@@ -9,7 +10,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,7 +26,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@ConditionalOnProperty(name = "app.role", havingValue = "inventory")
+@ConditionalOnExpression("'${app.role}' == 'inventory' && ${app.eval-enabled:false}")
+@RequireAuthentication(RequireAuthentication.Mode.EVALUATION)
 public class EvaluationController {
     private final JdbcTemplate jdbc;
     private final TokenService tokens;

@@ -4,11 +4,11 @@ Java 17 and Spring Boot backend for the Scale round. Day 1 provides service proc
 
 ## Run locally
 
-Install Docker Desktop and start its engine. Run `EVAL_ENABLED=true docker compose up --build -d` for the local evaluation endpoint. The flag defaults to false.
+Install Docker Desktop and start its engine. Run `EVAL_ENABLED=true docker compose up --build -d` for the local evaluation endpoint. The flag defaults to false. Local evaluation requests require the `X-Eval-Key` header, using `local-development-eval-key` with the default Compose configuration. For other deployments, set `EVAL_ACCESS_KEY_HASH` to the lowercase SHA-256 hash of a private key and send the original key in that header.
 
 Check `curl http://localhost:8081/health`. Catalog is on 8082, checkout on 8083 and notification on 8084.
 
-Seed stock and create a test user with `curl -X POST http://localhost:8081/api/eval/setup -H 'Content-Type: application/json' -d '{"store_id":"store1","product_id":"milk","stock":5,"users":1}'`.
+Seed stock and create a test user with `curl -X POST http://localhost:8081/api/eval/setup -H 'Content-Type: application/json' -H 'X-Eval-Key: local-development-eval-key' -d '{"store_id":"store1","product_id":"milk","stock":5,"users":1}'`.
 
 Copy the returned token and reserve with `curl -X POST http://localhost:8081/api/cart/reserve -H "Authorization: Bearer YOUR_TOKEN" -H 'Content-Type: application/json' -d '{"store_id":"store1","product_id":"milk","qty":1}'`.
 
@@ -122,7 +122,7 @@ docker run --rm -e INVENTORY_URL=http://host.docker.internal:8081 \
   grafana/k6:0.57.0 run /scripts/flash-sale.js
 ```
 
-Set `INVENTORY_URL` to the inventory base URL when testing another deployment.
+Set `INVENTORY_URL` to the inventory base URL when testing another deployment and supply its private `EVAL_ACCESS_KEY` to k6 with `-e EVAL_ACCESS_KEY`.
 The report includes RPS, p95, unexpected error rate and oversell units.
 HTTP 409 and 429 are expected business responses and are counted separately.
 
@@ -156,7 +156,7 @@ your environment.
 Create a private `blinkut-secrets` Secret containing `DB_URL`, `DB_USER`,
 `DB_PASSWORD`, `SERVICE_KEY` and `WEBHOOK_SECRET`. The challenge requires
 `whsec_aiopen_r2_test` as the test webhook secret on the evaluation deployment.
-Set `EVAL_ENABLED=true` in the ConfigMap for that deployment. Configure ingress
+Set `EVAL_ENABLED=true` in the ConfigMap and `EVAL_ACCESS_KEY_HASH` in the private Secret for that deployment. Configure ingress
 DNS and TLS before sharing the public link.
 
 ```bash

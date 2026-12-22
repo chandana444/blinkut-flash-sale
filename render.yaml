@@ -50,7 +50,9 @@ services:
           name: blinkut-demo-redis
           property: connectionString
       - key: EVAL_ENABLED
-        value: "false"
+        value: "true"
+      - key: EVAL_ACCESS_KEY_HASH
+        value: "bf384ba5943c2d5d2b540a1e94b4ba8b99bcada3fbfb57f8e292eb5d9cbbf4d5"
 
   - type: web
     name: blinkut-demo-catalog

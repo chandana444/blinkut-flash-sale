@@ -16,6 +16,7 @@ server:
 app:
   role: ${SERVICE_ROLE:inventory}
   eval-enabled: ${EVAL_ENABLED:false}
+  eval-access-key-hash: ${EVAL_ACCESS_KEY_HASH:}
   service-key: ${SERVICE_KEY:}
   inventory-url: ${INVENTORY_URL:http://localhost:8081}
   checkout-url: ${CHECKOUT_URL:http://localhost:8083}

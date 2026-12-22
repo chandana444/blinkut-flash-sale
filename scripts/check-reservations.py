@@ -1,5 +1,6 @@
 import concurrent.futures
 import json
+import os
 import urllib.error
 import urllib.request
 import uuid
@@ -9,6 +10,8 @@ store_id = "concurrency-" + uuid.uuid4().hex
 
 def post(path, body, token=None):
     headers = {"Content-Type": "application/json"}
+    if path.startswith("/api/eval/"):
+        headers["X-Eval-Key"] = os.environ.get("EVAL_ACCESS_KEY", "local-development-eval-key")
     if token:
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(base_url + path, data=json.dumps(body).encode(), headers=headers)
