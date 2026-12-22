@@ -130,8 +130,15 @@ The recorded local runs in `load-tests/results-local.json` and
 `load-tests/results-protected-local.json` used 100 virtual users, 3,000
 iterations and 1,000 units. The first run used `TRAFFIC_ENABLED=false` on
 inventory to exercise database concurrency. The second used default protection.
-These short runs measure the local Docker environment. Repeat the test on the
-deployed link for deployment evidence.
+These short runs measure the local Docker environment.
+
+The Render runs are recorded in `load-tests/results-render-initial.json` and
+`load-tests/results-render.json`. The initial run hit the two minute limit.
+The second completed 3,000 iterations with 100 virtual users and zero oversell
+units. One reservation response failed the strict response check, so the
+100% check threshold failed. See the reports for latency and error rates.
+Use `MAX_DURATION=5m` for a longer run. Render free plan results reflect that
+deployment and the network conditions during the run.
 
 ## Bonus features
 

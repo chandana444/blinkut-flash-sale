@@ -16,7 +16,7 @@ const evalHeaders = { 'X-Eval-Key': evalKey };
 
 export const options = {
   scenarios: {
-    flash: { executor: 'shared-iterations', vus, iterations, maxDuration: '2m' },
+    flash: { executor: 'shared-iterations', vus, iterations, maxDuration: __ENV.MAX_DURATION || '2m' },
   },
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)'],
   thresholds: {

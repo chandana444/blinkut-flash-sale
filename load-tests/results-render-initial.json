@@ -1,0 +1,32 @@
+{
+  "target": "https://blinkut-demo-inventory.onrender.com",
+  "environment": "Render free plan, Singapore",
+  "date_utc": "2026-12-22",
+  "virtual_users": 100,
+  "requested_iterations": 3000,
+  "stock": 1000,
+  "max_duration": "2m",
+  "iterations_completed": 2773,
+  "completed_requested_iterations": false,
+  "requests_per_second": 21.7463349544965,
+  "p95_ms": 10207.975952699999,
+  "error_rate": 0.023063063063063063,
+  "accepted": 358,
+  "sold_out": 0,
+  "shed": 2351,
+  "oversell_units": 0,
+  "checks_passed": 2711,
+  "checks_failed": 64,
+  "http_failed_requests": 64,
+  "thresholds": {
+    "oversell_units": {
+      "count==0": true
+    },
+    "checks": {
+      "rate==1": false
+    },
+    "http_req_failed": {
+      "rate<0.01": false
+    }
+  }
+}
