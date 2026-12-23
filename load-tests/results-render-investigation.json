@@ -1,0 +1,121 @@
+{
+  "target": "https://blinkut-demo-inventory.onrender.com",
+  "date_utc": "2026-12-22",
+  "virtual_users": 100,
+  "requested_iterations": 3000,
+  "stock": 1000,
+  "iterations_completed": 3000,
+  "configuration_commit": "17cd6f9",
+  "live_timeout_values_verified": true,
+  "exit_code": 0,
+  "requests_per_second": 31.044369453875635,
+  "p95_ms": 7697.3646608499985,
+  "error_rate": 0,
+  "accepted": 1000,
+  "sold_out": 137,
+  "shed": 1863,
+  "oversell_units": 0,
+  "checks_failed": 0,
+  "unexpected_status_and_error_codes": {},
+  "metric_sample_count": 12,
+  "sample_ranges": {
+    "hikaricp_connections_timeout_total": {
+      "min": 0.0,
+      "max": 0.0,
+      "first": 0.0,
+      "last": 0.0
+    },
+    "lettuce_command_completion_seconds_count_EVALSHA": {
+      "min": 200.0,
+      "max": 2271.0,
+      "first": 200.0,
+      "last": 2271.0
+    },
+    "lettuce_command_completion_seconds_sum_HELLO": {
+      "min": 0.201125752,
+      "max": 0.201125752,
+      "first": 0.201125752,
+      "last": 0.201125752
+    },
+    "hikaricp_connections_active": {
+      "min": 0.0,
+      "max": 10.0,
+      "first": 0.0,
+      "last": 10.0
+    },
+    "hikaricp_connections_acquire_seconds_sum": {
+      "min": 1.984225328,
+      "max": 7620.21815428,
+      "first": 1.984225328,
+      "last": 7620.21815428
+    },
+    "hikaricp_connections_pending": {
+      "min": 0.0,
+      "max": 91.0,
+      "first": 0.0,
+      "last": 78.0
+    },
+    "jvm_threads_live_threads": {
+      "min": 29.0,
+      "max": 127.0,
+      "first": 29.0,
+      "last": 127.0
+    },
+    "lettuce_command_completion_seconds_count_HELLO": {
+      "min": 1.0,
+      "max": 1.0,
+      "first": 1.0,
+      "last": 1.0
+    },
+    "lettuce_command_completion_seconds_count_XADD": {
+      "min": 351.0,
+      "max": 497.0,
+      "first": 351.0,
+      "last": 497.0
+    },
+    "process_cpu_usage": {
+      "min": 0.20843672456575682,
+      "max": 1.0,
+      "first": 0.20843672456575682,
+      "last": 0.9920634920634921
+    },
+    "lettuce_command_completion_seconds_sum_XADD": {
+      "min": 1.86821644,
+      "max": 3.184300375,
+      "first": 1.86821644,
+      "last": 3.184300375
+    },
+    "hikaricp_connections_acquire_seconds_count": {
+      "min": 506.0,
+      "max": 4420.0,
+      "first": 506.0,
+      "last": 4420.0
+    },
+    "lettuce_command_completion_seconds_sum_EVALSHA": {
+      "min": 3.419629155,
+      "max": 28.847143525,
+      "first": 3.419629155,
+      "last": 28.847143525
+    },
+    "process_start_time_seconds": {
+      "min": 1797983482.831,
+      "max": 1797983482.831,
+      "first": 1797983482.831,
+      "last": 1797983482.831
+    }
+  },
+  "render_dashboard_live_commit": "20794f0",
+  "render_dashboard_timeout_values": {
+    "SPRING_DATA_REDIS_TIMEOUT": "2s",
+    "SPRING_DATA_REDIS_CONNECT_TIMEOUT": "2s"
+  },
+  "sample_window_observations": {
+    "mean_database_connection_acquire_ms": 1946.41,
+    "mean_redis_evalsha_completion_ms": 12.28,
+    "peak_pending_database_connections": 91.0,
+    "peak_active_database_connections": 10.0,
+    "peak_process_cpu_usage": 1.0,
+    "database_connection_timeouts": 0.0,
+    "note": "Averages cover sampled counter deltas, including concurrent requests. Dashboard values were verified; runtime configuration was not exposed directly."
+  }
+}
