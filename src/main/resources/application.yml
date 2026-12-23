@@ -26,6 +26,7 @@ app:
   admissions-per-second: ${ADMISSIONS_PER_SECOND:50}
   requests-per-user-second: ${REQUESTS_PER_USER_SECOND:10}
   max-inflight: ${MAX_INFLIGHT:32}
+  customer-db-max-inflight: ${CUSTOMER_DB_MAX_INFLIGHT:8}
   catalog-cache-seconds: ${CATALOG_CACHE_SECONDS:2}
 
 management:

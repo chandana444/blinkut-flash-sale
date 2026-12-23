@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
@@ -23,12 +24,19 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
     private final TokenService tokens;
     private final String serviceKey;
     private final String evaluationKeyHash;
+    private final Semaphore customerDatabaseSlots;
+    private static final String SLOT_HELD = RequestAuthentication.class.getName() + ".slotHeld";
 
     public RequestAuthentication(TokenService tokens, @Value("${app.service-key}") String serviceKey,
-            @Value("${app.eval-access-key-hash}") String evaluationKeyHash) {
+            @Value("${app.eval-access-key-hash}") String evaluationKeyHash,
+            @Value("${app.customer-db-max-inflight}") int maxCustomerRequests) {
+        if (maxCustomerRequests < 1) {
+            throw new IllegalArgumentException("Customer database concurrency must be positive");
+        }
         this.tokens = tokens;
         this.serviceKey = serviceKey;
         this.evaluationKeyHash = evaluationKeyHash;
+        this.customerDatabaseSlots = new Semaphore(maxCustomerRequests);
     }
 
     @Override
@@ -72,14 +80,41 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
                 response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
                 return false;
             }
-            String user = tokens.findUser(authorization.substring(7));
-            if (user == null) {
-                response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            // Acquire before looking up the token so bursts cannot queue in the
+            // database pool. Keep the slot through the controller's database work.
+            if (!customerDatabaseSlots.tryAcquire()) {
+                response.setStatus(429);
+                response.setHeader("Retry-After", "1");
+                response.setContentType("application/json");
+                response.getWriter().write("{\"error\":\"Service is busy\"}");
                 return false;
             }
-            request.setAttribute("userId", user);
+            boolean authenticated = false;
+            try {
+                String user = tokens.findUser(authorization.substring(7));
+                if (user == null) {
+                    response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                    return false;
+                }
+                request.setAttribute("userId", user);
+                request.setAttribute(SLOT_HELD, true);
+                authenticated = true;
+            } finally {
+                if (!authenticated) {
+                    customerDatabaseSlots.release();
+                }
+            }
         }
         return true;
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
+                                Object handler, Exception exception) {
+        if (Boolean.TRUE.equals(request.getAttribute(SLOT_HELD))) {
+            request.removeAttribute(SLOT_HELD);
+            customerDatabaseSlots.release();
+        }
     }
 
     private String sha256(String value) {

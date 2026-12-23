@@ -1,6 +1,7 @@
 import concurrent.futures
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -27,9 +28,13 @@ status, setup = post("/api/eval/setup", {
 assert status == 200, "Enable EVAL_ENABLED=true for the inventory service"
 
 def reserve(user):
-    status, _ = post("/api/cart/reserve", {
-        "store_id": store_id, "product_id": "milk", "qty": 1
-    }, user["token"])
+    for attempt in range(12):
+        status, _ = post("/api/cart/reserve", {
+            "store_id": store_id, "product_id": "milk", "qty": 1
+        }, user["token"])
+        if status != 429:
+            break
+        time.sleep(1)
     return status
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
