@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -16,7 +19,7 @@ class CustomerAdmissionTest {
     }
 
     private final TokenService tokens = mock(TokenService.class);
-    private final RequestAuthentication authentication = new RequestAuthentication(tokens, "service", "", 2);
+    private final RequestAuthentication authentication = new RequestAuthentication(tokens, "service", "", 2, 0);
     private final HandlerMethod handler;
 
     CustomerAdmissionTest() throws Exception {
@@ -64,5 +67,25 @@ class CustomerAdmissionTest {
         var valid = request("valid");
         assertThat(authentication.preHandle(valid, new MockHttpServletResponse(), handler)).isTrue();
         authentication.afterCompletion(valid, new MockHttpServletResponse(), handler, null);
+    }
+
+    @Test
+    void waitingRequestCanEnterWhenSlotIsReleased() throws Exception {
+        when(tokens.findUser("valid")).thenReturn("user");
+        var admission = new RequestAuthentication(tokens, "service", "", 1, 2000);
+        var first = request("valid");
+        var second = request("valid");
+        var response = new MockHttpServletResponse();
+        assertThat(admission.preHandle(first, response, handler)).isTrue();
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var waiting = executor.submit(() -> admission.preHandle(second, new MockHttpServletResponse(), handler));
+            assertThatThrownBy(() -> waiting.get(50, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            admission.afterCompletion(first, response, handler, null);
+            assertThat(waiting.get(3, TimeUnit.SECONDS)).isTrue();
+            admission.afterCompletion(second, response, handler, null);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

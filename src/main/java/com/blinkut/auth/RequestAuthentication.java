@@ -7,6 +7,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
@@ -25,18 +26,21 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
     private final String serviceKey;
     private final String evaluationKeyHash;
     private final Semaphore customerDatabaseSlots;
+    private final int customerDatabaseWaitMs;
     private static final String SLOT_HELD = RequestAuthentication.class.getName() + ".slotHeld";
 
     public RequestAuthentication(TokenService tokens, @Value("${app.service-key}") String serviceKey,
             @Value("${app.eval-access-key-hash}") String evaluationKeyHash,
-            @Value("${app.customer-db-max-inflight}") int maxCustomerRequests) {
-        if (maxCustomerRequests < 1) {
-            throw new IllegalArgumentException("Customer database concurrency must be positive");
+            @Value("${app.customer-db-max-inflight}") int maxCustomerRequests,
+            @Value("${app.customer-db-wait-ms}") int customerDatabaseWaitMs) {
+        if (maxCustomerRequests < 1 || customerDatabaseWaitMs < 0) {
+            throw new IllegalArgumentException("Invalid customer database admission limits");
         }
         this.tokens = tokens;
         this.serviceKey = serviceKey;
         this.evaluationKeyHash = evaluationKeyHash;
-        this.customerDatabaseSlots = new Semaphore(maxCustomerRequests);
+        this.customerDatabaseSlots = new Semaphore(maxCustomerRequests, true);
+        this.customerDatabaseWaitMs = customerDatabaseWaitMs;
     }
 
     @Override
@@ -82,7 +86,7 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
             }
             // Acquire before looking up the token so bursts cannot queue in the
             // database pool. Keep the slot through the controller's database work.
-            if (!customerDatabaseSlots.tryAcquire()) {
+            if (!acquireCustomerDatabaseSlot()) {
                 response.setStatus(429);
                 response.setHeader("Retry-After", "1");
                 response.setContentType("application/json");
@@ -106,6 +110,15 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
             }
         }
         return true;
+    }
+
+    private boolean acquireCustomerDatabaseSlot() {
+        try {
+            return customerDatabaseSlots.tryAcquire(customerDatabaseWaitMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     @Override

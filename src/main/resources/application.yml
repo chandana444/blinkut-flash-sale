@@ -27,6 +27,7 @@ app:
   requests-per-user-second: ${REQUESTS_PER_USER_SECOND:10}
   max-inflight: ${MAX_INFLIGHT:32}
   customer-db-max-inflight: ${CUSTOMER_DB_MAX_INFLIGHT:8}
+  customer-db-wait-ms: ${CUSTOMER_DB_WAIT_MS:200}
   catalog-cache-seconds: ${CATALOG_CACHE_SECONDS:2}
 
 management:

@@ -84,8 +84,9 @@ Configure `ADMISSIONS_PER_SECOND`, `REQUESTS_PER_USER_SECOND`,
 `MAX_INFLIGHT`, and `CATALOG_CACHE_SECONDS` through the Compose environment.
 Customer requests also share a per-process limit of eight concurrent requests
 through `CUSTOMER_DB_MAX_INFLIGHT`. The limit applies before the token lookup
-and remains held through the request. Excess requests receive HTTP 429 with
-`Retry-After: 1`. Tune it alongside the database pool size and available CPU.
+and remains held through the request. Requests wait up to `CUSTOMER_DB_WAIT_MS`
+(200 ms by default) for a slot, then receive HTTP 429 with `Retry-After: 1`.
+Tune these limits alongside the database pool size and available CPU.
 Traffic protection fails closed when Redis is unavailable. Catalog reads fall
 back to the PostgreSQL projection when Redis is unavailable.
 
