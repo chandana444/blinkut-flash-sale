@@ -14,6 +14,7 @@ public class TrafficErrors {
     public ResponseEntity<Map<String, Object>> limited(TrafficProtection.Limited exception) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("error", exception.getMessage());
+        body.put("reason", exception.reason().label());
         if (exception.position() != null) {
             body.put("queue_position", exception.position());
         }

@@ -35,6 +35,16 @@ class InventoryHttpSecurityTest extends HttpSecuritySupport {
     @Autowired TokenService tokens;
 
     @Test
+    void revokedTokenCannotBeUsedAfterCommit() throws Exception {
+        var user = tokens.createUser();
+        assertThat(tokens.findUser(user.token())).isEqualTo(user.id());
+        tokens.revokeToken(user.token());
+        assertThat(request("POST", "/api/cart/reserve",
+            Map.of("Authorization", "Bearer " + user.token()),
+            "{\"store_id\":\"x\",\"product_id\":\"y\",\"qty\":1}").statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void evaluationRoutesRequirePrivateKey() throws Exception {
         String body = "{\"store_id\":\"" + UUID.randomUUID() + "\",\"product_id\":\"milk\",\"stock\":1,\"users\":1}";
         for (String prefix : new String[] {"/api/eval", "/api/eval;probe"}) {

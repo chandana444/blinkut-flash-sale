@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.blinkut.inventory.InventoryService;
 import com.blinkut.catalog.CatalogCache;
+import com.blinkut.auth.TokenCache;
+import com.blinkut.auth.TokenInvalidation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -20,7 +22,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = "app.events-enabled=false")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+    "app.events-enabled=false", "app.token-invalidation-enabled=true"
+})
 class EventPipelineTest {
     @Container
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");
@@ -43,6 +47,20 @@ class EventPipelineTest {
     @Autowired ObjectMapper mapper;
     @Autowired InventoryService inventory;
     @Autowired TransactionTemplate transaction;
+    @Autowired com.blinkut.traffic.RejectionMetrics rejections;
+    @Autowired TokenCache tokenCache;
+
+    @Test
+    void redisInvalidationClearsLocalTokenCache() throws Exception {
+        String hash = "a".repeat(64);
+        tokenCache.putIfCurrent(hash, "user", tokenCache.generation());
+        streams.convertAndSend(TokenInvalidation.CHANNEL, hash);
+        long deadline = System.nanoTime() + 3_000_000_000L;
+        while (tokenCache.get(hash) != null && System.nanoTime() < deadline) {
+            Thread.sleep(25);
+        }
+        assertThat(tokenCache.get(hash)).isNull();
+    }
     @Autowired CatalogCache cache;
 
     @Test
@@ -79,14 +97,15 @@ class EventPipelineTest {
 
     @Test
     void waitingRoomAdmitsInArrivalOrder() throws Exception {
-        var gate = new com.blinkut.traffic.TrafficProtection(streams, true, 1, 100, 10);
+        var gate = new com.blinkut.traffic.TrafficProtection(streams, true, 1, 100, 10, rejections);
         String store = UUID.randomUUID().toString();
         try (var permit = gate.enter("first", "reserve", store, "milk")) {
             assertThat(permit).isNotNull();
         }
         org.assertj.core.api.Assertions.assertThatThrownBy(
             () -> gate.enter("second", "reserve", store, "milk"))
-            .isInstanceOf(com.blinkut.traffic.TrafficProtection.Limited.class);
+            .isInstanceOfSatisfying(com.blinkut.traffic.TrafficProtection.Limited.class,
+                error -> assertThat(error.reason()).isEqualTo(com.blinkut.traffic.RejectionMetrics.Reason.WAITING_ROOM));
         Thread.sleep(1100);
         try (var permit = gate.enter("second", "reserve", store, "milk")) {
             assertThat(permit).isNotNull();

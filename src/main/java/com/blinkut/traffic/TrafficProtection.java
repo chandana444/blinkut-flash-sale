@@ -6,6 +6,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.Semaphore;
+import com.blinkut.traffic.RejectionMetrics.Reason;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -53,10 +54,12 @@ public class TrafficProtection {
     private final boolean enabled;
     private final int admissions;
     private final int rate;
+    private final RejectionMetrics rejections;
 
     public TrafficProtection(StringRedisTemplate redis, @Value("${app.traffic-enabled}") boolean enabled,
             @Value("${app.admissions-per-second}") int admissions,
-            @Value("${app.requests-per-user-second}") int rate, @Value("${app.max-inflight}") int maxInflight) {
+            @Value("${app.requests-per-user-second}") int rate, @Value("${app.max-inflight}") int maxInflight,
+            RejectionMetrics rejections) {
         if (admissions < 1 || rate < 1 || maxInflight < 1) {
             throw new IllegalArgumentException("Traffic limits must be positive");
         }
@@ -65,6 +68,7 @@ public class TrafficProtection {
         this.admissions = admissions;
         this.rate = rate;
         this.inflight = new Semaphore(maxInflight);
+        this.rejections = rejections;
     }
 
     public Permit enter(String user, String route, String store, String product) {
@@ -72,12 +76,12 @@ public class TrafficProtection {
             return new Permit(null);
         }
         if (!inflight.tryAcquire()) {
-            throw new Limited("Service is busy", null);
+            throw limited("Service is busy", null, Reason.INFLIGHT);
         }
         try {
             Long count = redis.execute(RATE, List.of("rate:" + route + ":" + hash(user)));
             if (count == null || count > rate) {
-                throw new Limited("Rate limit exceeded", null);
+                throw limited("Rate limit exceeded", null, Reason.USER_RATE);
             }
             if (store != null) {
                 String prefix = "waiting:" + hash(store.length() + ":" + store + product);
@@ -85,7 +89,7 @@ public class TrafficProtection {
                     List.of(prefix + ":queue", prefix + ":expiry", prefix + ":sequence", prefix + ":admitted"),
                     user, Integer.toString(admissions));
                 if (position == null || position > 0) {
-                    throw new Limited("Waiting for flash sale admission", position);
+                    throw limited("Waiting for flash sale admission", position, Reason.WAITING_ROOM);
                 }
             }
             return new Permit(inflight);
@@ -96,6 +100,11 @@ public class TrafficProtection {
             inflight.release();
             throw exception;
         }
+    }
+
+    private Limited limited(String message, Long position, Reason reason) {
+        rejections.record(reason);
+        return new Limited(message, position, reason);
     }
 
     private String hash(String value) {
@@ -124,15 +133,19 @@ public class TrafficProtection {
 
     public static class Limited extends RuntimeException {
         private final Long position;
+        private final Reason reason;
 
-        public Limited(String message, Long position) {
+        public Limited(String message, Long position, Reason reason) {
             super(message);
             this.position = position;
+            this.reason = reason;
         }
 
         public Long position() {
             return position;
         }
+
+        public Reason reason() { return reason; }
     }
 
     public static class Unavailable extends RuntimeException {

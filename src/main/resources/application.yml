@@ -28,6 +28,9 @@ app:
   max-inflight: ${MAX_INFLIGHT:32}
   customer-db-max-inflight: ${CUSTOMER_DB_MAX_INFLIGHT:8}
   customer-db-wait-ms: ${CUSTOMER_DB_WAIT_MS:200}
+  token-cache-ttl-ms: ${TOKEN_CACHE_TTL_MS:3000}
+  token-cache-max-size: ${TOKEN_CACHE_MAX_SIZE:10000}
+  token-invalidation-enabled: ${TOKEN_INVALIDATION_ENABLED:true}
   catalog-cache-seconds: ${CATALOG_CACHE_SECONDS:2}
 
 management:

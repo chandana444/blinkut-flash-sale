@@ -7,6 +7,8 @@ import static org.mockito.Mockito.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import com.blinkut.traffic.RejectionMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -19,7 +21,9 @@ class CustomerAdmissionTest {
     }
 
     private final TokenService tokens = mock(TokenService.class);
-    private final RequestAuthentication authentication = new RequestAuthentication(tokens, "service", "", 2, 0);
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private final RejectionMetrics rejections = new RejectionMetrics(registry, "inventory");
+    private final RequestAuthentication authentication = new RequestAuthentication(tokens, "service", "", 2, 0, rejections);
     private final HandlerMethod handler;
 
     CustomerAdmissionTest() throws Exception {
@@ -45,6 +49,8 @@ class CustomerAdmissionTest {
         assertThat(authentication.preHandle(third, response, handler)).isFalse();
         assertThat(response.getStatus()).isEqualTo(429);
         assertThat(response.getHeader("Retry-After")).isEqualTo("1");
+        assertThat(registry.get("blinkut.traffic.rejections")
+            .tag("reason", "database_admission").counter().count()).isEqualTo(1);
         verify(tokens, times(2)).findUser("valid");
 
         authentication.afterCompletion(first, response, handler, null);
@@ -72,7 +78,7 @@ class CustomerAdmissionTest {
     @Test
     void waitingRequestCanEnterWhenSlotIsReleased() throws Exception {
         when(tokens.findUser("valid")).thenReturn("user");
-        var admission = new RequestAuthentication(tokens, "service", "", 1, 2000);
+        var admission = new RequestAuthentication(tokens, "service", "", 1, 2000, rejections);
         var first = request("valid");
         var second = request("valid");
         var response = new MockHttpServletResponse();
@@ -88,4 +94,5 @@ class CustomerAdmissionTest {
             executor.shutdownNow();
         }
     }
+
 }

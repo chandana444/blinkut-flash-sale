@@ -1,5 +1,7 @@
 package com.blinkut.auth;
 
+import com.blinkut.traffic.RejectionMetrics;
+import com.blinkut.traffic.RejectionMetrics.Reason;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
@@ -27,12 +29,13 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
     private final String evaluationKeyHash;
     private final Semaphore customerDatabaseSlots;
     private final int customerDatabaseWaitMs;
+    private final RejectionMetrics rejections;
     private static final String SLOT_HELD = RequestAuthentication.class.getName() + ".slotHeld";
 
     public RequestAuthentication(TokenService tokens, @Value("${app.service-key}") String serviceKey,
             @Value("${app.eval-access-key-hash}") String evaluationKeyHash,
             @Value("${app.customer-db-max-inflight}") int maxCustomerRequests,
-            @Value("${app.customer-db-wait-ms}") int customerDatabaseWaitMs) {
+            @Value("${app.customer-db-wait-ms}") int customerDatabaseWaitMs, RejectionMetrics rejections) {
         if (maxCustomerRequests < 1 || customerDatabaseWaitMs < 0) {
             throw new IllegalArgumentException("Invalid customer database admission limits");
         }
@@ -41,6 +44,7 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
         this.evaluationKeyHash = evaluationKeyHash;
         this.customerDatabaseSlots = new Semaphore(maxCustomerRequests, true);
         this.customerDatabaseWaitMs = customerDatabaseWaitMs;
+        this.rejections = rejections;
     }
 
     @Override
@@ -87,10 +91,11 @@ public class RequestAuthentication implements HandlerInterceptor, WebMvcConfigur
             // Acquire before looking up the token so bursts cannot queue in the
             // database pool. Keep the slot through the controller's database work.
             if (!acquireCustomerDatabaseSlot()) {
+                rejections.record(Reason.DATABASE_ADMISSION);
                 response.setStatus(429);
                 response.setHeader("Retry-After", "1");
                 response.setContentType("application/json");
-                response.getWriter().write("{\"error\":\"Service is busy\"}");
+                response.getWriter().write("{\"error\":\"Service is busy\",\"reason\":\"database_admission\"}");
                 return false;
             }
             boolean authenticated = false;

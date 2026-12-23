@@ -24,6 +24,14 @@ The tests cover concurrent reservations, invalid quantities, confirmation, repea
 
 Customer requests use opaque bearer tokens. Only SHA-256 hashes are stored. Reservations record the authenticated user ID for checkout ownership checks.
 
+Valid token lookups are cached per process for up to 3 seconds and 10,000
+entries. Configure `TOKEN_CACHE_TTL_MS` and `TOKEN_CACHE_MAX_SIZE` to change
+these limits. Invalid tokens are never cached. Use `TokenService.revokeToken`
+for revocation. It deletes the token, clears the local cache after commit and
+publishes an invalidation through Redis. If delivery fails, other instances
+may retain the token until its cache entry expires. Direct database deletions
+have the same TTL delay. No public revocation endpoint is exposed.
+
 Internal inventory routes require the `X-Service-Key` header matching `SERVICE_KEY`. Compose supplies a local development default. Configure a strong, private key in deployment. Disable evaluation setup outside the test deployment. Setup sets available stock for the specified store and product, so use isolated test data.
 
 ## Progress
@@ -87,6 +95,9 @@ through `CUSTOMER_DB_MAX_INFLIGHT`. The limit applies before the token lookup
 and remains held through the request. Requests wait up to `CUSTOMER_DB_WAIT_MS`
 (200 ms by default) for a slot, then receive HTTP 429 with `Retry-After: 1`.
 Tune these limits alongside the database pool size and available CPU.
+Prometheus exposes `blinkut_traffic_rejections_total` with `service` and
+`reason` labels. Reasons are `database_admission`, `inflight`, `user_rate`
+and `waiting_room`. HTTP 429 responses also include the reason.
 Traffic protection fails closed when Redis is unavailable. Catalog reads fall
 back to the PostgreSQL projection when Redis is unavailable.
 
@@ -128,6 +139,10 @@ docker run --rm -e INVENTORY_URL=http://host.docker.internal:8081 \
 ```
 
 Set `INVENTORY_URL` to the inventory base URL when testing another deployment and supply its private `EVAL_ACCESS_KEY` to k6 with `-e EVAL_ACCESS_KEY`.
+Set `RETRY_429=true` to retry limited requests using `Retry-After` and
+backoff. `MAX_ATTEMPTS` defaults to 3. The report counts attempts, rejection
+reasons, exhausted retries and completed reservations per second. Retries
+are limited to 429 responses because a timed out reservation may have succeeded.
 The report includes RPS, p95, unexpected error rate and oversell units.
 HTTP 409 and 429 are expected business responses and are counted separately.
 
