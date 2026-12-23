@@ -1,0 +1,41 @@
+{
+  "target": "https://blinkut-demo-inventory.onrender.com",
+  "date_utc": "2026-12-23T11:35:00.690403+00:00",
+  "live_commit_verified": "223e173",
+  "customer_db_max_inflight": 8,
+  "customer_db_wait_ms": 200,
+  "virtual_users": 100,
+  "requested_iterations": 3000,
+  "stock": 1000,
+  "retry_429": true,
+  "max_attempts": 3,
+  "iterations_completed": 3000,
+  "exit_code": 0,
+  "test_duration_seconds": 117.61097704100001,
+  "checks_failed": 0,
+  "requests_per_second": 65.74216280258068,
+  "p95_ms": 1251.5271794999994,
+  "error_rate": 0,
+  "accepted": 1000,
+  "sold_out": 210,
+  "shed": 1790,
+  "oversell_units": 0,
+  "reservation_attempts": 7730,
+  "completed_reservations_per_second": 8.502607708559323,
+  "retry_exhausted": 1790,
+  "rejection_reasons": {
+    "database_admission": 6520,
+    "inflight": 0,
+    "user_rate": 0,
+    "waiting_room": 0,
+    "unknown": 0
+  },
+  "service_counter_deltas": {
+    "blinkut_auth_cache_total{result=\"hit\"}": 290.0,
+    "blinkut_auth_cache_total{result=\"miss\"}": 920.0,
+    "blinkut_traffic_rejections_total{reason=\"database_admission\",service=\"inventory\"}": 6520.0,
+    "blinkut_traffic_rejections_total{reason=\"inflight\",service=\"inventory\"}": 0.0,
+    "blinkut_traffic_rejections_total{reason=\"user_rate\",service=\"inventory\"}": 0.0,
+    "blinkut_traffic_rejections_total{reason=\"waiting_room\",service=\"inventory\"}": 0.0
+  }
+}

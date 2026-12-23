@@ -171,6 +171,21 @@ database slots and a 200 ms admission wait. All 3,000 checks passed with zero
 oversell. It accepted 99 reservations and limited 2,901 requests, so capacity
 remains a constraint.
 
+The cache and rejection-metrics retest is recorded in
+`load-tests/results-render-token-cache.json`. With the same 3,000 iterations,
+100 virtual users and 1,000 units, it created 119 reservations and rejected
+2,881 at database admission. The prior run created 99. The cache recorded
+one hit and 118 misses, so this run provides little evidence of a caching
+benefit. Latency and throughput also varied between runs.
+
+The retry-enabled run in `load-tests/results-render-retries.json` used up to
+three attempts with backoff and jitter. It created 1,000 reservations at
+8.50 per second, with 210 sold out and 1,790 still limited after retries.
+It made 7,730 reservation attempts. Both runs had zero unexpected errors
+and zero oversell units. The rate counts successful reservation holds, not
+checkout confirmations. All 429s were attributed to database admission.
+The database limit remains eight slots with a 200 ms wait.
+
 ## Bonus features
 
 Register store coordinates with `POST /api/eval/stores` while evaluation is
