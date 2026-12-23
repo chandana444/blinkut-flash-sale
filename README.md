@@ -150,6 +150,12 @@ value was not independently verified during the run.
 Use `MAX_DURATION=5m` for a longer run. Render free plan results reflect that
 deployment and the network conditions during the run.
 
+Database admission results are in `load-tests/results-render-admission.json`
+and `load-tests/results-render-admission-wait.json`. The latter used eight
+database slots and a 200 ms admission wait. All 3,000 checks passed with zero
+oversell. It accepted 99 reservations and limited 2,901 requests, so capacity
+remains a constraint.
+
 ## Bonus features
 
 Register store coordinates with `POST /api/eval/stores` while evaluation is

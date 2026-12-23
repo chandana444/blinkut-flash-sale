@@ -1,0 +1,108 @@
+{
+  "target": "https://blinkut-demo-inventory.onrender.com",
+  "date_utc": "2026-12-23",
+  "live_commit_verified": "763b409",
+  "customer_db_max_inflight": 8,
+  "customer_db_wait_ms": 200,
+  "virtual_users": 100,
+  "requested_iterations": 3000,
+  "stock": 1000,
+  "iterations_completed": 3000,
+  "exit_code": 0,
+  "requests_per_second": 109.02550303753424,
+  "p95_ms": 2523.1199405499983,
+  "error_rate": 0,
+  "accepted": 99,
+  "sold_out": 0,
+  "shed": 2901,
+  "oversell_units": 0,
+  "checks_failed": 0,
+  "unexpected_status_and_error_codes": {},
+  "metric_sample_count": 4,
+  "sample_ranges": {
+    "jvm_threads_live_threads": {
+      "min": 33.0,
+      "max": 155.0,
+      "first": 33.0,
+      "last": 155.0
+    },
+    "process_cpu_usage": {
+      "min": 0.22335890878090367,
+      "max": 0.9925925925925926,
+      "first": 0.22335890878090367,
+      "last": 0.9803921568627451
+    },
+    "lettuce_command_completion_seconds_sum_HELLO": {
+      "min": 2.503245911,
+      "max": 2.503245911,
+      "first": 2.503245911,
+      "last": 2.503245911
+    },
+    "hikaricp_connections_pending": {
+      "min": 0.0,
+      "max": 0.0,
+      "first": 0.0,
+      "last": 0.0
+    },
+    "hikaricp_connections_timeout_total": {
+      "min": 0.0,
+      "max": 0.0,
+      "first": 0.0,
+      "last": 0.0
+    },
+    "lettuce_command_completion_seconds_sum_EVALSHA": {
+      "min": 9.828665926,
+      "max": 23.664531157,
+      "first": 9.828665926,
+      "last": 23.664531157
+    },
+    "lettuce_command_completion_seconds_count_HELLO": {
+      "min": 2.0,
+      "max": 2.0,
+      "first": 2.0,
+      "last": 2.0
+    },
+    "lettuce_command_completion_seconds_count_EVALSHA": {
+      "min": 80.0,
+      "max": 278.0,
+      "first": 80.0,
+      "last": 278.0
+    },
+    "lettuce_command_completion_seconds_sum_XADD": {
+      "min": 2.608706982,
+      "max": 6.7292303,
+      "first": 2.608706982,
+      "last": 6.7292303
+    },
+    "process_start_time_seconds": {
+      "min": 1797984583.455,
+      "max": 1797984583.455,
+      "first": 1797984583.455,
+      "last": 1797984583.455
+    },
+    "hikaricp_connections_acquire_seconds_count": {
+      "min": 354.0,
+      "max": 573.0,
+      "first": 354.0,
+      "last": 573.0
+    },
+    "hikaricp_connections_active": {
+      "min": 0.0,
+      "max": 8.0,
+      "first": 0.0,
+      "last": 8.0
+    },
+    "lettuce_command_completion_seconds_count_XADD": {
+      "min": 41.0,
+      "max": 123.0,
+      "first": 41.0,
+      "last": 123.0
+    },
+    "hikaricp_connections_acquire_seconds_sum": {
+      "min": 3.701032495,
+      "max": 6.436142523,
+      "first": 3.701032495,
+      "last": 6.436142523
+    }
+  }
+}
