@@ -2,6 +2,19 @@
 
 Java 17 and Spring Boot backend for the Scale round. Day 1 provides service processes, local infrastructure and transactional reservations.
 
+## Live demo
+
+The Render services are available at these health endpoints:
+
+- [Inventory](https://blinkut-demo-inventory.onrender.com/health)
+- [Catalog](https://blinkut-demo-catalog.onrender.com/health)
+- [Checkout](https://blinkut-demo-checkout.onrender.com/health)
+- [Notification](https://blinkut-demo-notification.onrender.com/health)
+
+Free Render services can sleep after inactivity. The first request may take
+about a minute while a service starts. For a complete reservation, checkout
+and notification walkthrough, see [Deploy the Blinkut demo on Render](deploy/RENDER.md).
+
 ## API reference
 
 The [OpenAPI 3.0 specification](openapi.yaml) documents the service endpoints,
@@ -27,7 +40,10 @@ Run `python3 scripts/check-reservations.py` with evaluation enabled to repeat th
 
 With Docker running and Java 17 installed, run `mvn test`. Testcontainers starts a separate PostgreSQL container for the tests and removes it afterward.
 
-The tests cover concurrent reservations, invalid quantities, confirmation, repeated release and expiry. They use real PostgreSQL transactions.
+The tests cover transactional reservations, HTTP authentication and admission
+limits, token revocation and cache invalidation, checkout failure and timeout
+paths, refunds, webhook signatures, event delivery, notification delivery and
+MCP authorization. Database integration tests use real PostgreSQL transactions.
 
 ## Authentication
 
@@ -49,7 +65,12 @@ Reservation uses a conditional SQL update and inserts the hold in one transactio
 
 ## AI usage
 
-AI assisted with initial project scaffolding and explanations. Review the implementation and record subsequent usage here.
+AI assistance was used for initial scaffolding, design explanations, debugging,
+feature implementation, test writing, OpenAPI and README updates, and load-test
+analysis. Validation included the 33-test Maven suite, a live authenticated
+reservation-to-notification flow, and deployed 3,000-request load tests. The
+load-test reports are in `load-tests/` and document the measured limits and
+remaining performance constraints.
 
 ## Checkout and mock payments
 
