@@ -29,10 +29,11 @@ This Blueprint enables evaluation endpoints protected by `X-Eval-Key`. They can 
 
 The checkout service calls inventory over its public HTTPS URL because free web services cannot receive private network traffic. The service key protects internal routes.
 
-For manual event recovery, install `psql` and `redis-cli` on the operator
-machine and set `DATABASE_URL` and `REDIS_URL` to the externally reachable
-connection strings from the Render dashboard. Then use the root
-`scripts/replay-events.sh` commands. Do not store either URL in the repository
-or paste it into public logs.
+For manual event recovery, set `INVENTORY_URL` to the deployed inventory URL
+and `SERVICE_KEY` to its private service key, then use the root
+`scripts/replay-events.sh` commands. Replay runs through the authenticated
+inventory service, so the PostgreSQL and Key Value allowlists can remain
+private. Do not store the service key in the repository or paste it into
+public logs.
 
 See [Render free plan limits](https://render.com/docs/free) and [Blueprint setup](https://render.com/docs/infrastructure-as-code).

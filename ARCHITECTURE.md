@@ -39,8 +39,9 @@ The current services share a PostgreSQL instance for local development. Notifica
   inventory version.
 - `reservations` records quantity, owner, status, expiry and an optional
   idempotency key. Each customer can hold or confirm at most five units per
-  store and product. A hold expires after one minute unless checkout extends it,
-  then it is confirmed after payment succeeds or released after failure or timeout.
+  store and product while they are held; completed purchases do not permanently
+  consume the active-hold cap. A hold expires after one minute unless checkout
+  extends it, then it is confirmed after payment succeeds or released after failure or timeout.
 - `purchase_orders` stores one order per reservation, the user's idempotency
   key, payment state, deadline and correlation ID. Webhook event IDs are
   deduplicated in `payment_webhook_events`.
@@ -112,7 +113,7 @@ local recovery check and does not restart a deployed container.
 
 Redis scripts enforce per-user request limits and an admission queue for each
 store and product. Requests within the remaining per-second capacity can enter
-without waiting for abandoned users; silent entries expire after 10 seconds.
+without waiting for abandoned users; silent entries expire after two seconds.
 Each process uses a semaphore to bound in-flight
 checkout and reservation work. The catalog caches projection results by store
 and generation. Projection updates advance the generation after commit, with

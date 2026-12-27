@@ -11,6 +11,10 @@ The Render services are available at these health endpoints:
 - [Checkout](https://blinkut-demo-checkout.onrender.com/health)
 - [Notification](https://blinkut-demo-notification.onrender.com/health)
 
+These `/health` links check process liveness. `/ready` reports dependency
+readiness; catalog readiness does not require Redis because it can fall back to
+PostgreSQL.
+
 Free Render services can sleep after inactivity. The first request may take
 about a minute while a service starts. For a complete reservation, checkout
 and notification walkthrough, see [Deploy the Blinkut demo on Render](deploy/RENDER.md).
@@ -88,7 +92,7 @@ Reservation uses a conditional SQL update and inserts the hold in one transactio
 
 AI assistance was used for initial scaffolding, design explanations, debugging,
 feature implementation, test writing, OpenAPI and README updates, and load-test
-analysis. Validation included the 44-test Maven suite, live authenticated
+analysis. Validation included the 50-test Maven suite, live authenticated
 reservation-to-notification flow, and deployed 3,000-request load tests. The
 load-test reports are in `load-tests/` and document the measured limits and
 remaining performance constraints.
@@ -131,11 +135,11 @@ Run these commands from the project directory during local maintenance.
 - `bash scripts/replay-events.sh reset-cursors` makes consumers reread the stream while retaining duplicate protection.
 - `bash scripts/replay-events.sh rebuild-catalog` clears the catalog projection and its deduplication records, then restarts catalog consumption from the beginning of the stream.
 
-The same script can target the deployed Render resources. Install `psql` and
-`redis-cli`, export `DATABASE_URL` and `REDIS_URL` using the externally
-reachable connection strings from the Render dashboards, then run the same
-commands. Keep these URLs private and out of the repository. Without those
-variables, the script uses the local Compose containers.
+The same script can target the deployed Render resources without opening the
+database or Redis to external connections. Set `INVENTORY_URL` to the deployed
+inventory service URL and `SERVICE_KEY` to its private service key, then run
+the same commands. Keep the key private and out of the repository. Without
+`INVENTORY_URL`, the script uses the local Compose containers.
 
 If Redis data was lost, republish the retained outbox and reset cursors. Rebuild
 the catalog if its projection also needs reconstruction. A rebuild temporarily
@@ -168,10 +172,10 @@ Prometheus exposes `blinkut_traffic_rejections_total` with `service` and
 `reason` labels. Reasons are `database_admission`, `inflight`, `user_rate`
 and `waiting_room`. HTTP 429 responses also include the reason. The waiting
 room admits requests ranked within the remaining per-second capacity, and
-silent queue entries expire after 10 seconds. Reservation retries can include
-the same `Idempotency-Key`. Each customer can hold or confirm at most 5 items
-per store and product; holds expire after one minute unless checkout extends
-them before the payment step.
+silent queue entries expire after 2 seconds. Reservation retries can include
+the same `Idempotency-Key`. Each customer can have at most 5 active held items
+per store and product; confirmed purchases do not count against that cap. Holds
+expire after one minute unless checkout extends them before the payment step.
 Traffic protection fails closed when Redis is unavailable. Catalog reads fall
 back to the PostgreSQL projection when Redis is unavailable.
 
@@ -278,7 +282,9 @@ Manifests in `deploy/kubernetes` require a Kubernetes cluster, an NGINX ingress
 controller, a reachable PostgreSQL database and Redis. Build and publish the
 application image to a registry accessible by the cluster, then replace the
 image in the four deployment manifests. Set Redis and database addresses for
-your environment.
+your environment. Kubernetes uses dependency-free `/health` for liveness and
+`/ready` for readiness. Catalog readiness checks PostgreSQL but intentionally
+does not require Redis because catalog reads can fall back to PostgreSQL.
 
 Create a private `blinkut-secrets` Secret containing `DB_URL`, `DB_USER`,
 `DB_PASSWORD`, `SERVICE_KEY` and `WEBHOOK_SECRET`. The challenge requires
