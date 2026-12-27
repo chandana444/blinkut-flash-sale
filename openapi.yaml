@@ -18,7 +18,7 @@ paths:
     get:
       summary: Check service health
       operationId: checkServiceHealth
-      description: Available on each service. The response includes the current service role.
+      description: Available on each service. Reports PostgreSQL and Redis connectivity; returns 503 when either is unavailable.
       security: []
       responses:
         '200':
@@ -27,10 +27,24 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, role]
+                required: [status, role, database, redis]
                 properties:
                   status: {type: string, enum: [UP]}
                   role: {type: string, enum: [inventory, catalog, checkout, notification]}
+                  database: {type: string, enum: [UP]}
+                  redis: {type: string, enum: [UP]}
+        '503':
+          description: PostgreSQL or Redis is unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, role, database, redis]
+                properties:
+                  status: {type: string, enum: [DOWN]}
+                  role: {type: string}
+                  database: {type: string, enum: [UP, DOWN]}
+                  redis: {type: string, enum: [UP, DOWN]}
   /api/stores/{storeId}/products:
     servers:
       - url: https://blinkut-demo-catalog.onrender.com
@@ -55,8 +69,14 @@ paths:
       summary: Temporarily reserve stock
       operationId: reserveStock
       x-implementation-status: implemented
-      description: Creates a five-minute hold. Traffic protection can return a reasoned 429 response.
+      description: Creates a one-minute hold. Each customer can reserve at most 5 held or confirmed items per store and product. Optionally send Idempotency-Key to make retries return the original reservation; reusing the key with different request data returns 409. Traffic protection can return a reasoned 429 response.
       security: [{bearerAuth: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Reuse this key to safely retry the same reservation request.
+          schema: {type: string, minLength: 1, maxLength: 200}
       requestBody:
         required: true
         content:
@@ -65,19 +85,20 @@ paths:
               $ref: '#/components/schemas/ReserveRequest'
       responses:
         '200':
-          description: Stock held for five minutes
+          description: Stock held for one minute; the customer purchase limit is 5 held or confirmed items per store and product
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Reservation'
-        '400': {description: Invalid request}
+        '400': {description: Invalid request or quantity above 5}
         '401': {description: Missing or invalid bearer token}
         '409':
-          description: Insufficient stock or unknown store and product
+          description: Insufficient stock, unknown store and product, or idempotency key reused with different request data
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorMessage'
+        '422': {description: Customer already holds or confirmed 5 items for this store and product}
         '429':
           description: Request limited by database admission, inflight capacity, per-user rate, or waiting-room admission.
           headers:
@@ -112,7 +133,7 @@ paths:
               required: [product_id, qty, latitude, longitude]
               properties:
                 product_id: {type: string}
-                qty: {type: integer, minimum: 1}
+                qty: {type: integer, minimum: 1, maximum: 5}
                 latitude: {type: number, minimum: -90, maximum: 90}
                 longitude: {type: number, minimum: -180, maximum: 180}
       responses:
@@ -126,7 +147,7 @@ paths:
                   reservation_id: {type: string, format: uuid}
                   store_id: {type: string}
                   distance_km: {type: number}
-        '400': {description: Invalid request}
+        '400': {description: Invalid request or quantity above 5}
         '401': {description: Missing or invalid bearer token}
         '409': {description: No store has enough stock}
         '429':
@@ -226,7 +247,7 @@ paths:
           name: Idempotency-Key
           required: true
           description: Reuse the same key for retries of the same request.
-          schema: {type: string, minLength: 1}
+          schema: {type: string, minLength: 1, maxLength: 200}
       requestBody:
         required: true
         content:
@@ -494,6 +515,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorMessage'
+  /internal/reservations/{id}/extend:
+    servers:
+      - url: https://blinkut-demo-inventory.onrender.com
+    post:
+      summary: Extend an active hold before payment processing
+      operationId: extendInternalReservation
+      x-implementation-status: implemented
+      description: Requires the owning user ID. Extends an unexpired held reservation to 60 seconds from now so the asynchronous payment and inventory confirmation can finish safely.
+      security: [{serviceKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+        - in: query
+          name: userId
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Reservation hold extended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationView'
+        '400': {description: Invalid UUID or missing user ID}
+        '401': {description: Invalid service key}
+        '409': {description: "Reservation is expired, released, or owned by another user"}
   /internal/reservations/{id}/release:
     servers:
       - url: https://blinkut-demo-inventory.onrender.com
@@ -567,7 +613,7 @@ components:
       properties:
         store_id: {type: string, minLength: 1}
         product_id: {type: string, minLength: 1}
-        qty: {type: integer, minimum: 1}
+        qty: {type: integer, minimum: 1, maximum: 5}
     Reservation:
       type: object
       required: [reservation_id]

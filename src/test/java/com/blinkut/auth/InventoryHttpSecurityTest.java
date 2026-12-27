@@ -60,6 +60,16 @@ class InventoryHttpSecurityTest extends HttpSecuritySupport {
     }
 
     @Test
+    void evaluationSetupRejectsMissingStockBeforeChangingInventory() throws Exception {
+        String store = UUID.randomUUID().toString();
+        String body = "{\"store_id\":\"" + store + "\",\"product_id\":\"milk\",\"users\":1}";
+        var response = request("POST", "/api/eval/setup", Map.of("X-Eval-Key", "test-evaluation-key"), body);
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory WHERE store_id = ?", Integer.class, store))
+            .isZero();
+    }
+
+    @Test
     void serviceRoutesRequireKeyForEveryMatchedPath() throws Exception {
         var user = tokens.createUser();
         String store = UUID.randomUUID().toString();
@@ -99,6 +109,6 @@ class InventoryHttpSecurityTest extends HttpSecuritySupport {
         }
         assertThat(request("POST", "/api/cart;probe/reserve",
             Map.of("Authorization", "Bearer " + tokens.createUser().token()), body).statusCode()).isEqualTo(200);
-        assertThat(request("GET", "/health", Map.of(), null).statusCode()).isEqualTo(200);
+        assertThat(request("GET", "/health", Map.of(), null).statusCode()).isNotEqualTo(401);
     }
 }

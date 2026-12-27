@@ -11,6 +11,10 @@ spring:
   sql:
     init:
       mode: always
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULING_POOL_SIZE:4}
 server:
   port: ${PORT:8080}
 app:

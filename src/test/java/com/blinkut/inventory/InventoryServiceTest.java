@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -56,20 +55,20 @@ class InventoryServiceTest {
         ExecutorService executor = Executors.newFixedThreadPool(customers);
         try {
             List<Future<Boolean>> results = new ArrayList<>();
-            Callable<Boolean> reserve = () -> {
-                ready.countDown();
-                if (!start.await(10, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("Start signal timed out");
-                }
-                try {
-                    inventory.reserve(store, "milk", 1, "customer");
-                    return true;
-                } catch (InventoryService.SoldOutException exception) {
-                    return false;
-                }
-            };
             for (int i = 0; i < customers; i++) {
-                results.add(executor.submit(reserve));
+                String user = "customer-" + i;
+                results.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Start signal timed out");
+                    }
+                    try {
+                        inventory.reserve(store, "milk", 1, user);
+                        return true;
+                    } catch (InventoryService.SoldOutException exception) {
+                        return false;
+                    }
+                }));
             }
             assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
             start.countDown();
@@ -97,8 +96,39 @@ class InventoryServiceTest {
         assertThatThrownBy(() -> inventory.reserve(store, "milk", -1, "customer"))
             .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> inventory.reserve(store, "milk", 6, "customer"))
-            .isInstanceOf(InventoryService.SoldOutException.class);
+            .isInstanceOf(InventoryService.PurchaseLimitException.class);
         assertThat(available()).isEqualTo(5);
+    }
+
+    @Test
+    void reservationRetriesWithSameIdempotencyKeyReturnOriginalHold() {
+        String customer = "idempotent-" + UUID.randomUUID();
+        UUID first = inventory.reserve(store, "milk", 2, customer, "reserve-123");
+        UUID retry = inventory.reserve(store, "milk", 2, customer, "reserve-123");
+        assertThat(retry).isEqualTo(first);
+        assertThat(available()).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reservations WHERE user_id = ?", Integer.class, customer))
+            .isEqualTo(1);
+        assertThatThrownBy(() -> inventory.reserve(store, "milk", 1, customer, "reserve-123"))
+            .isInstanceOf(InventoryService.IdempotencyConflictException.class);
+        assertThat(available()).isEqualTo(3);
+        assertThat(jdbc.queryForObject("""
+            SELECT expires_at < clock_timestamp() + interval '2 minutes'
+            FROM reservations WHERE id = ?
+            """, Boolean.class, first)).isTrue();
+    }
+
+    @Test
+    void purchaseLimitAppliesAcrossMultipleReservationsByTheSameCustomer() {
+        String customer = "limited-" + UUID.randomUUID();
+        inventory.reserve(store, "milk", 5, customer);
+        assertThatThrownBy(() -> inventory.reserve(store, "milk", 1, customer))
+            .isInstanceOf(InventoryService.PurchaseLimitException.class);
+        assertThat(available()).isZero();
+        assertThat(jdbc.queryForObject("""
+            SELECT COALESCE(SUM(qty), 0)::integer FROM reservations
+            WHERE user_id = ? AND store_id = ? AND product_id = 'milk' AND status = 'HELD'
+            """, Integer.class, customer, store)).isEqualTo(5);
     }
 
     @Test
@@ -130,6 +160,19 @@ class InventoryServiceTest {
         inventory.expireReservations();
         assertThat(status(id)).isEqualTo("RELEASED");
         assertThat(available()).isEqualTo(5);
+    }
+
+    @Test
+    void checkoutCanExtendOnlyItsOwnersActiveHold() {
+        UUID id = inventory.reserve(store, "milk", 1, "customer");
+        jdbc.update("UPDATE reservations SET expires_at = clock_timestamp() + interval '1 second' WHERE id = ?", id);
+        assertThat(inventory.extend(id, "other-user")).isFalse();
+        assertThat(inventory.extend(id, "customer")).isTrue();
+        assertThat(jdbc.queryForObject("""
+            SELECT expires_at > clock_timestamp() + interval '55 seconds'
+            FROM reservations WHERE id = ?
+            """, Boolean.class, id)).isTrue();
+        assertThat(inventory.confirm(id)).isTrue();
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Deploy the Blinkut demo on Render
 
-The root `render.yaml` defines four Docker web services, PostgreSQL and Key Value in Singapore. All use the free plan. The service key and webhook secret are generated in a shared environment group.
+The root `render.yaml` defines four Docker web services, PostgreSQL and Key Value in Singapore. All use the free plan. The service key is generated in a shared environment group. The webhook secret is set to the public challenge test value `whsec_aiopen_r2_test` because the evaluator signs test webhooks with that value; do not use it for real payments.
 
 ## Launch
 
@@ -28,5 +28,11 @@ Render shares 750 free instance hours per workspace each month. Four services ru
 This Blueprint enables evaluation endpoints protected by `X-Eval-Key`. They can reset stock and issue test tokens. The server stores only the SHA-256 hash in `EVAL_ACCESS_KEY_HASH`. Keep the original key private. Disable `EVAL_ENABLED` when the demo no longer needs it. For reliable judging access, use an always running plan and persistent Key Value, reviewing costs before upgrading.
 
 The checkout service calls inventory over its public HTTPS URL because free web services cannot receive private network traffic. The service key protects internal routes.
+
+For manual event recovery, install `psql` and `redis-cli` on the operator
+machine and set `DATABASE_URL` and `REDIS_URL` to the externally reachable
+connection strings from the Render dashboard. Then use the root
+`scripts/replay-events.sh` commands. Do not store either URL in the repository
+or paste it into public logs.
 
 See [Render free plan limits](https://render.com/docs/free) and [Blueprint setup](https://render.com/docs/infrastructure-as-code).

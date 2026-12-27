@@ -46,7 +46,7 @@ public class EvaluationController {
     public record SetupRequest(
         @JsonProperty("store_id") @NotBlank String storeId,
         @JsonProperty("product_id") @NotBlank String productId,
-        @Min(0) int stock,
+        @NotNull @Min(0) Integer stock,
         @Min(1) @Max(10000) int users
     ) {}
 

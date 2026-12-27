@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
 );
 
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS user_id TEXT;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS reservations_user_idempotency_idx
+    ON reservations (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS reservations_held_expiry_idx
+    ON reservations (expires_at, id) WHERE status = 'HELD';
 
 CREATE TABLE IF NOT EXISTS purchase_orders (
     id UUID PRIMARY KEY,
@@ -53,6 +58,8 @@ CREATE TABLE IF NOT EXISTS outbox (
     UNIQUE (aggregate_id, sequence)
 );
 CREATE INDEX IF NOT EXISTS outbox_pending_idx ON outbox (created_at) WHERE published_at IS NULL;
+CREATE INDEX IF NOT EXISTS outbox_pending_aggregate_idx
+    ON outbox (aggregate_id, sequence) WHERE published_at IS NULL;
 CREATE TABLE IF NOT EXISTS catalog_stock (
     store_id TEXT NOT NULL,
     product_id TEXT NOT NULL,

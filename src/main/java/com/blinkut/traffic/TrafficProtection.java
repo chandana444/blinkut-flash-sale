@@ -35,18 +35,19 @@ public class TrafficProtection {
           local sequence = redis.call('INCR', KEYS[3])
           redis.call('ZADD', KEYS[1], sequence, member)
         end
-        redis.call('ZADD', KEYS[2], now + 30000, member)
-        for i = 1, 3 do redis.call('PEXPIRE', KEYS[i], 60000) end
-        local head = redis.call('ZRANGE', KEYS[1], 0, 0)[1]
+        redis.call('ZADD', KEYS[2], now + 10000, member)
+        for i = 1, 3 do redis.call('PEXPIRE', KEYS[i], 20000) end
+        local rank = redis.call('ZRANK', KEYS[1], member)
         local used = tonumber(redis.call('GET', KEYS[4]) or '0')
-        if head == member and used < tonumber(ARGV[2]) then
+        local remaining = tonumber(ARGV[2]) - used
+        if rank and rank < remaining then
           local count = redis.call('INCR', KEYS[4])
           if count == 1 then redis.call('PEXPIRE', KEYS[4], 1000) end
           redis.call('ZREM', KEYS[1], member)
           redis.call('ZREM', KEYS[2], member)
           return 0
         end
-        return (redis.call('ZRANK', KEYS[1], member) or 0) + 1
+        return (rank or 0) + 1
         """, Long.class);
 
     private final StringRedisTemplate redis;

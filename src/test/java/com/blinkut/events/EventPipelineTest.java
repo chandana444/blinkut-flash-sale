@@ -153,20 +153,41 @@ class EventPipelineTest {
     }
 
     @Test
-    void waitingRoomAdmitsInArrivalOrder() throws Exception {
-        var gate = new com.blinkut.traffic.TrafficProtection(streams, true, 1, 100, 10, rejections);
+    void waitingRoomDoesNotLetAnAbandonedEntryBlockRemainingCapacity() throws Exception {
+        var gate = new com.blinkut.traffic.TrafficProtection(streams, true, 4, 100, 10, rejections);
         String store = UUID.randomUUID().toString();
-        try (var permit = gate.enter("first", "reserve", store, "milk")) {
-            assertThat(permit).isNotNull();
+        for (int i = 0; i < 4; i++) {
+            try (var permit = gate.enter("initial-" + i, "reserve", store, "milk")) {
+                assertThat(permit).isNotNull();
+            }
         }
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-            () -> gate.enter("second", "reserve", store, "milk"))
-            .isInstanceOfSatisfying(com.blinkut.traffic.TrafficProtection.Limited.class,
-                error -> assertThat(error.reason()).isEqualTo(com.blinkut.traffic.RejectionMetrics.Reason.WAITING_ROOM));
+        for (String user : new String[] {"abandoned", "active"}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> gate.enter(user, "reserve", store, "milk"))
+                .isInstanceOfSatisfying(com.blinkut.traffic.TrafficProtection.Limited.class,
+                    error -> assertThat(error.reason()).isEqualTo(com.blinkut.traffic.RejectionMetrics.Reason.WAITING_ROOM));
+        }
         Thread.sleep(1100);
-        try (var permit = gate.enter("second", "reserve", store, "milk")) {
+        try (var permit = gate.enter("active", "reserve", store, "milk")) {
             assertThat(permit).isNotNull();
         }
+    }
+
+    @Test
+    void streamTrimmingPreservesEverythingAfterTheSlowestConsumerCursor() {
+        var first = streams.opsForStream().add(OutboxPublisher.STREAM, java.util.Map.of("event", "one"));
+        var second = streams.opsForStream().add(OutboxPublisher.STREAM, java.util.Map.of("event", "two"));
+        var third = streams.opsForStream().add(OutboxPublisher.STREAM, java.util.Map.of("event", "three"));
+        jdbc.update("INSERT INTO stream_cursors (consumer, stream_id) VALUES ('catalog', ?), ('notification', ?)",
+            second.getValue(), third.getValue());
+
+        new OutboxPublisher(jdbc, streams).publish();
+
+        var retained = streams.opsForStream().range(OutboxPublisher.STREAM,
+            org.springframework.data.domain.Range.unbounded());
+        assertThat(retained).hasSize(2);
+        assertThat(retained.get(0).getId().getValue()).isEqualTo(second.getValue());
+        assertThat(retained.get(1).getId().getValue()).isEqualTo(third.getValue());
+        assertThat(first.getValue()).isLessThan(second.getValue());
     }
 
     private int catalogStock(String store) {

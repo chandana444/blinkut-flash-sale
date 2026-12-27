@@ -5,6 +5,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -27,6 +31,11 @@ public class PaymentWorker {
     private final ObjectMapper mapper;
     private final RestClient paymentClient;
     private final OrderCompletion completion;
+    private final ExecutorService workers = Executors.newFixedThreadPool(16, task -> {
+        Thread thread = new Thread(task, "payment-worker");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public PaymentWorker(JdbcTemplate jdbc, InventoryClient inventory, WebhookSignature signatures,
                          ObjectMapper mapper, OrderCompletion completion, @Value("${app.checkout-url}") String checkoutUrl) {
@@ -43,6 +52,13 @@ public class PaymentWorker {
 
     private record Payment(UUID orderId, String result, String correlation) {}
     private record Pending(UUID orderId, UUID reservationId, String paymentState, String correlation) {}
+    @FunctionalInterface
+    private interface Work<T> { void run(T item) throws Exception; }
+
+    @PreDestroy
+    void stopWorkers() {
+        workers.shutdownNow();
+    }
 
     @Scheduled(fixedDelay = 1000)
     public void tick() {
@@ -51,15 +67,10 @@ public class PaymentWorker {
             WHERE status = 'PENDING' AND payment_state = 'WAITING'
               AND payment_due_at <= clock_timestamp() AND deadline > clock_timestamp()
               AND mock_result <> 'TIMEOUT'
-            ORDER BY payment_due_at LIMIT 100
+            ORDER BY payment_due_at LIMIT 32
             """, (rs, row) -> new Payment(rs.getObject("id", UUID.class), rs.getString("mock_result"), rs.getString("correlation_id")));
-        for (Payment payment : due) {
-            try (MDC.MDCCloseable ignored = MDC.putCloseable("correlation_id", correlation(payment.correlation(), payment.orderId()))) {
-                sendWebhook(payment);
-            } catch (Exception exception) {
-                log.warn("Mock webhook delivery failed for order {}", payment.orderId(), exception);
-            }
-        }
+        runConcurrently(due, this::sendWebhook, Payment::orderId, Payment::correlation,
+            "Mock webhook delivery failed for order {}");
         jdbc.update("""
             UPDATE purchase_orders SET payment_state = 'FAILED', updated_at = now()
             WHERE status = 'PENDING' AND payment_state = 'WAITING' AND deadline <= clock_timestamp()
@@ -67,16 +78,25 @@ public class PaymentWorker {
         List<Pending> pending = jdbc.query("""
             SELECT id, reservation_id, payment_state, correlation_id FROM purchase_orders
             WHERE status = 'PENDING' AND payment_state IN ('SUCCEEDED', 'FAILED', 'REFUNDED')
-            ORDER BY created_at LIMIT 100
+            ORDER BY created_at LIMIT 32
             """, (rs, row) -> new Pending(rs.getObject("id", UUID.class),
                 rs.getObject("reservation_id", UUID.class), rs.getString("payment_state"), rs.getString("correlation_id")));
-        for (Pending order : pending) {
-            try (MDC.MDCCloseable ignored = MDC.putCloseable("correlation_id", correlation(order.correlation(), order.orderId()))) {
-                reconcile(order);
-            } catch (RuntimeException exception) {
-                log.warn("Inventory reconciliation failed for order {}", order.orderId(), exception);
+        runConcurrently(pending, this::reconcile, Pending::orderId, Pending::correlation,
+            "Inventory reconciliation failed for order {}");
+    }
+
+    private <T> void runConcurrently(List<T> items, Work<T> action,
+                                     java.util.function.Function<T, UUID> id,
+                                     java.util.function.Function<T, String> correlation,
+                                     String errorMessage) {
+        List<CompletableFuture<Void>> tasks = items.stream().map(item -> CompletableFuture.runAsync(() -> {
+            try (MDC.MDCCloseable ignored = MDC.putCloseable("correlation_id", correlation(correlation.apply(item), id.apply(item)))) {
+                action.run(item);
+            } catch (Exception exception) {
+                log.warn(errorMessage, id.apply(item), exception);
             }
-        }
+        }, workers)).toList();
+        CompletableFuture.allOf(tasks.toArray(CompletableFuture[]::new)).join();
     }
 
     private String correlation(String correlation, UUID order) {

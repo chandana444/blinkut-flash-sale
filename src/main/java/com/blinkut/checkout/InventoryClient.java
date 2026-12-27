@@ -39,6 +39,16 @@ public class InventoryClient {
         }
     }
 
+    public Reservation extend(UUID id, String userId) {
+        try {
+            return client.post().uri(uri -> uri.path("/internal/reservations/{id}/extend")
+                    .queryParam("userId", userId).build(id))
+                .retrieve().body(Reservation.class);
+        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Conflict exception) {
+            return null;
+        }
+    }
+
     public boolean transition(UUID id, String action) {
         try {
             client.post().uri("/internal/reservations/{id}/{action}", id, action)

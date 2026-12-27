@@ -43,14 +43,13 @@ public class OrderService {
         return new Order(existing.id(), existing.status());
     }
 
-    @Transactional
     public Order checkout(String user, String key, UUID reservation) {
         ExistingOrder existing = findByKey(user, key);
         if (existing != null) {
             return existingResult(existing, reservation);
         }
-        InventoryClient.Reservation hold = inventory.find(reservation);
-        if (hold == null || !user.equals(hold.userId())) {
+        InventoryClient.Reservation hold = inventory.extend(reservation, user);
+        if (hold == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Reservation not found");
         }
         if (!hold.valid() || !"HELD".equals(hold.status())) {

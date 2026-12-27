@@ -37,8 +37,10 @@ The current services share a PostgreSQL instance for local development. Notifica
 
 - `inventory` stores available units by `(store_id, product_id)` and the current
   inventory version.
-- `reservations` records quantity, owner, status and expiry. A held reservation
-  is confirmed after payment succeeds or released after failure or timeout.
+- `reservations` records quantity, owner, status, expiry and an optional
+  idempotency key. Each customer can hold or confirm at most five units per
+  store and product. A hold expires after one minute unless checkout extends it,
+  then it is confirmed after payment succeeds or released after failure or timeout.
 - `purchase_orders` stores one order per reservation, the user's idempotency
   key, payment state, deadline and correlation ID. Webhook event IDs are
   deduplicated in `payment_webhook_events`.
@@ -84,8 +86,11 @@ the order is cancelled and the mock payment is marked refunded when applicable.
 Stock updates increment a per-store/product version and append an
 InventoryChanged event in the same transaction. Final order transitions append
 OrderCompleted. The publisher holds a PostgreSQL advisory lock while sending
-pending events to Redis and marking them published. A crash after sending can
-cause duplicate delivery.
+pending events to Redis and marking them published. It orders pending events by
+creation time while retaining per-aggregate sequence order. A crash after
+sending can cause duplicate delivery. Redis trims entries only before the
+slowest durable consumer cursor, preserving events that any consumer still
+needs.
 
 Each consumer locks its cursor row and commits its cursor, event IDs and
 projection changes together. Catalog updates accept only newer versions.
@@ -105,8 +110,10 @@ local recovery check and does not restart a deployed container.
 
 ## Traffic and observability
 
-Redis scripts enforce per-user request limits and a FIFO admission queue for
-each store and product. Each process uses a semaphore to bound in-flight
+Redis scripts enforce per-user request limits and an admission queue for each
+store and product. Requests within the remaining per-second capacity can enter
+without waiting for abandoned users; silent entries expire after 10 seconds.
+Each process uses a semaphore to bound in-flight
 checkout and reservation work. The catalog caches projection results by store
 and generation. Projection updates advance the generation after commit, with
 a short TTL as a fallback if Redis invalidation fails.

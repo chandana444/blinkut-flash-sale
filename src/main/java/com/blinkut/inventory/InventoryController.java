@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Max;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -27,15 +28,17 @@ public class InventoryController {
     public record ReserveRequest(
         @JsonProperty("store_id") @NotBlank String storeId,
         @JsonProperty("product_id") @NotBlank String productId,
-        @Positive int qty
+        @Positive @Max(5) int qty
     ) {}
 
     @PostMapping("/api/cart/reserve")
-    public Map<String, String> reserve(@Valid @RequestBody ReserveRequest request, HttpServletRequest httpRequest) {
+    public Map<String, String> reserve(@Valid @RequestBody ReserveRequest request,
+                                       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+                                       HttpServletRequest httpRequest) {
         String user = (String) httpRequest.getAttribute("userId");
         try (var permit = traffic.enter(user, "reserve", request.storeId(), request.productId())) {
             return Map.of("reservation_id", inventory.reserve(
-                request.storeId(), request.productId(), request.qty(), user).toString());
+                request.storeId(), request.productId(), request.qty(), user, idempotencyKey).toString());
         }
     }
 
@@ -43,5 +46,17 @@ public class InventoryController {
     @ResponseStatus(HttpStatus.CONFLICT)
     public Map<String, String> soldOut() {
         return Map.of("error", "Insufficient stock");
+    }
+
+    @ExceptionHandler(InventoryService.PurchaseLimitException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    public Map<String, String> purchaseLimit() {
+        return Map.of("error", "A customer can reserve at most 5 items per store and product");
+    }
+
+    @ExceptionHandler(InventoryService.IdempotencyConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> idempotencyConflict() {
+        return Map.of("error", "Idempotency-Key was already used for a different reservation");
     }
 }

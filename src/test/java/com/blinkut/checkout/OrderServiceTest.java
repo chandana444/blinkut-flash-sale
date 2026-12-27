@@ -46,7 +46,7 @@ class OrderServiceTest {
     void concurrentRetriesCreateOneOrder() throws Exception {
         UUID reservation = UUID.randomUUID();
         String user = UUID.randomUUID().toString();
-        when(inventory.find(reservation)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
+        when(inventory.extend(reservation, user)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
         ExecutorService executor = Executors.newFixedThreadPool(10);
         CountDownLatch start = new CountDownLatch(1);
         try {
@@ -78,10 +78,10 @@ class OrderServiceTest {
     @Test
     void rejectsOtherUsersAndExpiredReservations() {
         UUID reservation = UUID.randomUUID();
-        when(inventory.find(reservation)).thenReturn(new InventoryClient.Reservation("owner", "HELD", true));
+        when(inventory.extend(reservation, "other")).thenReturn(null);
         assertThatThrownBy(() -> orders.checkout("other", "key", reservation))
             .isInstanceOf(ResponseStatusException.class);
-        when(inventory.find(reservation)).thenReturn(new InventoryClient.Reservation("owner", "HELD", false));
+        when(inventory.extend(reservation, "owner")).thenReturn(null);
         assertThatThrownBy(() -> orders.checkout("owner", "key", reservation))
             .isInstanceOf(ResponseStatusException.class);
     }
@@ -90,7 +90,7 @@ class OrderServiceTest {
     void duplicatePaymentAndLateSuccessAreSafe() {
         UUID reservation = UUID.randomUUID();
         String user = UUID.randomUUID().toString();
-        when(inventory.find(reservation)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
+        when(inventory.extend(reservation, user)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
         UUID order = orders.checkout(user, "key", reservation).id();
         OrderService.PaymentResult result = new OrderService.PaymentResult(UUID.randomUUID(), order, "SUCCEEDED");
         orders.recordPayment(result);
@@ -100,7 +100,7 @@ class OrderServiceTest {
             "SELECT count(*) FROM payment_webhook_events WHERE order_id = ?", Integer.class, order)).isEqualTo(1);
 
         UUID lateReservation = UUID.randomUUID();
-        when(inventory.find(lateReservation)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
+        when(inventory.extend(lateReservation, user)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
         UUID lateOrder = orders.checkout(user, "late-key", lateReservation).id();
         jdbc.update("UPDATE purchase_orders SET deadline = clock_timestamp() - interval '1 second' WHERE id = ?", lateOrder);
         orders.recordPayment(new OrderService.PaymentResult(UUID.randomUUID(), lateOrder, "SUCCEEDED"));

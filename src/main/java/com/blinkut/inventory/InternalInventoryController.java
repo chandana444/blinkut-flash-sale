@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.List;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -50,6 +51,20 @@ public class InternalInventoryController {
             return ResponseEntity.status(409).body(Map.of("error", "Reservation cannot be confirmed"));
         }
         return ResponseEntity.ok(Map.of("status", "CONFIRMED"));
+    }
+
+    @PostMapping("/internal/reservations/{id}/extend")
+    public ResponseEntity<ReservationView> extend(@PathVariable UUID id, @RequestParam String userId) {
+        if (!inventory.extend(id, userId)) {
+            return ResponseEntity.status(409).build();
+        }
+        List<ReservationView> reservations = jdbc.query("""
+            SELECT user_id, status, expires_at > clock_timestamp() AS valid
+            FROM reservations WHERE id = ?
+            """, (rs, row) -> new ReservationView(rs.getString("user_id"),
+                rs.getString("status"), rs.getBoolean("valid")), id);
+        return reservations.isEmpty() ? ResponseEntity.notFound().build()
+            : ResponseEntity.ok(reservations.get(0));
     }
 
     @PostMapping("/internal/reservations/{id}/release")

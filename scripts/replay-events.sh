@@ -1,17 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+db_exec() {
+  if [[ -n "${DATABASE_URL:-}" ]]; then
+    psql "$DATABASE_URL" "$@"
+  else
+    docker compose exec -T postgres psql -U blinkut -d blinkut "$@"
+  fi
+}
+
+redis_exec() {
+  if [[ -n "${REDIS_URL:-}" ]]; then
+    redis-cli -u "$REDIS_URL" "$@"
+  else
+    docker compose exec -T redis redis-cli "$@"
+  fi
+}
+
 case "${1:-}" in
   republish)
-    docker compose exec -T postgres psql -U blinkut -d blinkut -v ON_ERROR_STOP=1 \
+    db_exec -v ON_ERROR_STOP=1 \
       -c "UPDATE outbox SET published_at = NULL;"
     ;;
   reset-cursors)
-    docker compose exec -T postgres psql -U blinkut -d blinkut -v ON_ERROR_STOP=1 \
+    db_exec -v ON_ERROR_STOP=1 \
       -c "DELETE FROM stream_cursors;"
     ;;
   rebuild-catalog)
-    docker compose exec -T postgres psql -U blinkut -d blinkut -v ON_ERROR_STOP=1 <<'SQL'
+    db_exec -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 DELETE FROM catalog_stock;
 DELETE FROM consumed_events WHERE consumer = 'catalog';
@@ -20,7 +36,7 @@ COMMIT;
 SQL
     ;;
   dead-letter-list)
-    docker compose exec -T postgres psql -U blinkut -d blinkut -v ON_ERROR_STOP=1 \
+    db_exec -v ON_ERROR_STOP=1 \
       -c "SELECT consumer, stream_id, event_id, error, failed_at FROM dead_letter_events ORDER BY failed_at;"
     ;;
   replay-dead-letter)
@@ -38,7 +54,7 @@ SQL
       fi
       payload="$(cat "$payload_file")"
     else
-      payload="$(docker compose exec -T postgres psql -U blinkut -d blinkut -v ON_ERROR_STOP=1 -v consumer="$consumer" -v stream_id="$stream_id" -At <<'SQL'
+      payload="$(db_exec -v ON_ERROR_STOP=1 -v consumer="$consumer" -v stream_id="$stream_id" -At <<'SQL'
 SELECT event_payload FROM dead_letter_events
 WHERE consumer = :'consumer' AND stream_id = :'stream_id';
 SQL
@@ -48,8 +64,8 @@ SQL
       echo "No payload found for $consumer stream entry $stream_id" >&2
       exit 1
     fi
-    docker compose exec -T redis redis-cli XADD blinkut:events '*' event "$payload"
-    docker compose exec -T postgres psql -U blinkut -d blinkut -v ON_ERROR_STOP=1 \
+    redis_exec XADD blinkut:events '*' event "$payload"
+    db_exec -v ON_ERROR_STOP=1 \
       -v consumer="$consumer" -v stream_id="$stream_id" <<'SQL'
 DELETE FROM dead_letter_events WHERE consumer = :'consumer' AND stream_id = :'stream_id';
 SQL

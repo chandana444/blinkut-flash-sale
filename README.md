@@ -88,7 +88,7 @@ Reservation uses a conditional SQL update and inserts the hold in one transactio
 
 AI assistance was used for initial scaffolding, design explanations, debugging,
 feature implementation, test writing, OpenAPI and README updates, and load-test
-analysis. Validation included the 35-test Maven suite, live authenticated
+analysis. Validation included the 44-test Maven suite, live authenticated
 reservation-to-notification flow, and deployed 3,000-request load tests. The
 load-test reports are in `load-tests/` and document the measured limits and
 remaining performance constraints.
@@ -102,11 +102,14 @@ Send `POST http://localhost:8083/api/checkout` with the customer bearer token, a
 The mock worker sends a signed webhook after a short delay. Set
 `MOCK_PAYMENT_MODE` to `success`, `failure`, `timeout` or `mixed` when
 starting Compose. Orders time out after 30 seconds. The worker retries inventory
-transitions from persisted order state after restarts.
+transitions from persisted order state after restarts. Checkout extends its
+active reservation to 60 seconds before creating the order, so the asynchronous
+payment step has time to confirm or compensate the hold.
 
-Compose defaults to the challenge webhook test secret for local testing.
-Set `WEBHOOK_SECRET` privately for deployment. Payment refunds are simulated
-through the recorded payment state.
+Compose and the Render Blueprint use the challenge webhook test secret
+`whsec_aiopen_r2_test`. This is public test configuration, not a production
+payment secret. Payment refunds are simulated through the recorded payment
+state.
 
 ## Event pipeline
 
@@ -128,6 +131,12 @@ Run these commands from the project directory during local maintenance.
 - `bash scripts/replay-events.sh reset-cursors` makes consumers reread the stream while retaining duplicate protection.
 - `bash scripts/replay-events.sh rebuild-catalog` clears the catalog projection and its deduplication records, then restarts catalog consumption from the beginning of the stream.
 
+The same script can target the deployed Render resources. Install `psql` and
+`redis-cli`, export `DATABASE_URL` and `REDIS_URL` using the externally
+reachable connection strings from the Render dashboards, then run the same
+commands. Keep these URLs private and out of the repository. Without those
+variables, the script uses the local Compose containers.
+
 If Redis data was lost, republish the retained outbox and reset cursors. Rebuild
 the catalog if its projection also needs reconstruction. A rebuild temporarily
 leaves catalog results incomplete. Event schemas live in `events/`.
@@ -144,7 +153,7 @@ dead-letter row only after Redis accepts it.
 ## Traffic protection and monitoring
 
 Reservation and checkout requests use a Redis per-user rate limit. Flash
-reservations also enter a per-product FIFO waiting room. A limited request
+reservations also enter a per-product ordered waiting room. A limited request
 returns HTTP 429 with `Retry-After: 1`. Retry with the same user token. Each
 service also limits concurrent work and sheds excess requests.
 
@@ -157,7 +166,12 @@ and remains held through the request. Requests wait up to `CUSTOMER_DB_WAIT_MS`
 Tune these limits alongside the database pool size and available CPU.
 Prometheus exposes `blinkut_traffic_rejections_total` with `service` and
 `reason` labels. Reasons are `database_admission`, `inflight`, `user_rate`
-and `waiting_room`. HTTP 429 responses also include the reason.
+and `waiting_room`. HTTP 429 responses also include the reason. The waiting
+room admits requests ranked within the remaining per-second capacity, and
+silent queue entries expire after 10 seconds. Reservation retries can include
+the same `Idempotency-Key`. Each customer can hold or confirm at most 5 items
+per store and product; holds expire after one minute unless checkout extends
+them before the payment step.
 Traffic protection fails closed when Redis is unavailable. Catalog reads fall
 back to the PostgreSQL projection when Redis is unavailable.
 

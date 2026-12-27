@@ -5,7 +5,10 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,7 +60,7 @@ class PaymentLifecycleIntegrationTest {
     private Fixture order(String result) {
         UUID reservation = UUID.randomUUID();
         String user = UUID.randomUUID().toString();
-        when(inventory.find(reservation)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
+        when(inventory.extend(reservation, user)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
         UUID order = orders.checkout(user, "key", reservation).id();
         jdbc.update("""
             UPDATE purchase_orders SET mock_result = ?, payment_due_at = clock_timestamp() - interval '1 second',
@@ -151,5 +154,47 @@ class PaymentLifecycleIntegrationTest {
         assertThat(webhooks(f.order())).isEqualTo(1);
         assertThat(completedEvents(f.order())).isEqualTo(1);
         verify(inventory, never()).transition(f.reservation(), "confirm");
+    }
+
+    @Test
+    void processesManyDueOrdersConcurrentlyWhenInventoryRespondsSlowly() throws Exception {
+        int count = 24;
+        List<UUID> reservations = new ArrayList<>();
+        String user = UUID.randomUUID().toString();
+        for (int i = 0; i < count; i++) {
+            UUID reservation = UUID.randomUUID();
+            reservations.add(reservation);
+            when(inventory.extend(reservation, user)).thenReturn(new InventoryClient.Reservation(user, "HELD", true));
+            UUID order = orders.checkout(user, "bulk-key-" + i, reservation).id();
+            jdbc.update("""
+                UPDATE purchase_orders SET mock_result = 'SUCCEEDED',
+                  payment_due_at = clock_timestamp() - interval '1 second',
+                  deadline = clock_timestamp() + interval '5 minutes'
+                WHERE id = ?
+                """, order);
+        }
+
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger maxInFlight = new AtomicInteger();
+        when(inventory.transition(org.mockito.ArgumentMatchers.any(UUID.class), org.mockito.ArgumentMatchers.eq("confirm")))
+            .thenAnswer(invocation -> {
+                int active = inFlight.incrementAndGet();
+                maxInFlight.accumulateAndGet(active, Math::max);
+                try {
+                    Thread.sleep(150);
+                    return true;
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+            });
+
+        worker.tick();
+
+        assertThat(maxInFlight.get()).isGreaterThan(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM purchase_orders WHERE status = 'CONFIRMED'", Integer.class))
+            .isEqualTo(count);
+        for (UUID reservation : reservations) {
+            verify(inventory, times(1)).transition(reservation, "confirm");
+        }
     }
 }
