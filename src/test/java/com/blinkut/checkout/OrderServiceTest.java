@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -81,9 +82,10 @@ class OrderServiceTest {
         when(inventory.extend(reservation, "other")).thenReturn(null);
         assertThatThrownBy(() -> orders.checkout("other", "key", reservation))
             .isInstanceOf(ResponseStatusException.class);
-        when(inventory.extend(reservation, "owner")).thenReturn(null);
+        when(inventory.extend(reservation, "owner")).thenReturn(new InventoryClient.Reservation("owner", "HELD", false));
         assertThatThrownBy(() -> orders.checkout("owner", "key", reservation))
-            .isInstanceOf(ResponseStatusException.class);
+            .isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
     }
 
     @Test

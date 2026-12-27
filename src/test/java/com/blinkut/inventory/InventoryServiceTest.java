@@ -132,6 +132,21 @@ class InventoryServiceTest {
     }
 
     @Test
+    void confirmedUnitsDoNotPermanentlyConsumeTheActiveHoldLimit() {
+        String product = "bulk-" + UUID.randomUUID();
+        String customer = "repeat-" + UUID.randomUUID();
+        jdbc.update("INSERT INTO inventory (store_id, product_id, available) VALUES (?, ?, 10)", store, product);
+        UUID first = inventory.reserve(store, product, 5, customer);
+        assertThat(inventory.confirm(first)).isTrue();
+
+        UUID next = inventory.reserve(store, product, 1, customer);
+
+        assertThat(next).isNotEqualTo(first);
+        assertThat(jdbc.queryForObject("SELECT available FROM inventory WHERE store_id = ? AND product_id = ?",
+            Integer.class, store, product)).isEqualTo(4);
+    }
+
+    @Test
     void confirmedReservationCannotBeReleased() {
         UUID id = inventory.reserve(store, "milk", 2, "customer");
         assertThat(inventory.confirm(id)).isTrue();

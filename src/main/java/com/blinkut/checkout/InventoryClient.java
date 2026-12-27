@@ -44,8 +44,10 @@ public class InventoryClient {
             return client.post().uri(uri -> uri.path("/internal/reservations/{id}/extend")
                     .queryParam("userId", userId).build(id))
                 .retrieve().body(Reservation.class);
-        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Conflict exception) {
+        } catch (HttpClientErrorException.NotFound exception) {
             return null;
+        } catch (HttpClientErrorException.Conflict exception) {
+            return new Reservation(userId, "RELEASED", false);
         }
     }
 

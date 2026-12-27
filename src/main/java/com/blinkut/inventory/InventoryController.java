@@ -7,10 +7,10 @@ import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.Max;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.Map;
 
 @RestController
@@ -28,13 +28,16 @@ public class InventoryController {
     public record ReserveRequest(
         @JsonProperty("store_id") @NotBlank String storeId,
         @JsonProperty("product_id") @NotBlank String productId,
-        @Positive @Max(5) int qty
+        @Positive int qty
     ) {}
 
     @PostMapping("/api/cart/reserve")
     public Map<String, String> reserve(@Valid @RequestBody ReserveRequest request,
                                        @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                        HttpServletRequest httpRequest) {
+        if (idempotencyKey != null && idempotencyKey.length() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key must be at most 200 characters");
+        }
         String user = (String) httpRequest.getAttribute("userId");
         try (var permit = traffic.enter(user, "reserve", request.storeId(), request.productId())) {
             return Map.of("reservation_id", inventory.reserve(
@@ -51,7 +54,7 @@ public class InventoryController {
     @ExceptionHandler(InventoryService.PurchaseLimitException.class)
     @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
     public Map<String, String> purchaseLimit() {
-        return Map.of("error", "A customer can reserve at most 5 items per store and product");
+        return Map.of("error", "A customer can have at most 5 active held items per store and product");
     }
 
     @ExceptionHandler(InventoryService.IdempotencyConflictException.class)

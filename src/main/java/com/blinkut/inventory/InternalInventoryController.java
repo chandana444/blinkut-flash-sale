@@ -55,7 +55,16 @@ public class InternalInventoryController {
 
     @PostMapping("/internal/reservations/{id}/extend")
     public ResponseEntity<ReservationView> extend(@PathVariable UUID id, @RequestParam String userId) {
-        if (!inventory.extend(id, userId)) {
+        List<ReservationView> current = jdbc.query("""
+            SELECT user_id, status, expires_at > clock_timestamp() AS valid
+            FROM reservations WHERE id = ?
+            """, (rs, row) -> new ReservationView(rs.getString("user_id"),
+                rs.getString("status"), rs.getBoolean("valid")), id);
+        if (current.isEmpty() || !userId.equals(current.get(0).userId())) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!"HELD".equals(current.get(0).status()) || !current.get(0).valid()
+                || !inventory.extend(id, userId)) {
             return ResponseEntity.status(409).build();
         }
         List<ReservationView> reservations = jdbc.query("""

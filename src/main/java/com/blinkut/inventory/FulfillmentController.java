@@ -6,7 +6,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -29,7 +28,7 @@ public class FulfillmentController {
     }
 
     public record Request(@com.fasterxml.jackson.annotation.JsonProperty("product_id") @NotBlank String product,
-                          @Positive @Max(5) int qty, @NotNull @DecimalMin("-90") @DecimalMax("90") Double latitude,
+                          @Positive int qty, @NotNull @DecimalMin("-90") @DecimalMax("90") Double latitude,
                           @NotNull @DecimalMin("-180") @DecimalMax("180") Double longitude) {}
 
     @RequireAuthentication(RequireAuthentication.Mode.CUSTOMER)
@@ -53,7 +52,7 @@ public class FulfillmentController {
     @ExceptionHandler(InventoryService.PurchaseLimitException.class)
     @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
     public java.util.Map<String, String> purchaseLimit() {
-        return java.util.Map.of("error", "A customer can reserve at most 5 items per store and product");
+        return java.util.Map.of("error", "A customer can have at most 5 active held items per store and product");
     }
 
     @RequireAuthentication(RequireAuthentication.Mode.SERVICE)

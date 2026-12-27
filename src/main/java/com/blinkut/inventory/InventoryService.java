@@ -31,9 +31,6 @@ public class InventoryService {
         if (qty <= 0) {
             throw new IllegalArgumentException("Quantity must be positive");
         }
-        if (qty > MAX_RESERVATION_QTY) {
-            throw new PurchaseLimitException();
-        }
         if (idempotencyKey != null && idempotencyKey.length() > 200) {
             throw new IllegalArgumentException("Idempotency-Key must be at most 200 characters");
         }
@@ -61,9 +58,9 @@ public class InventoryService {
         Integer reservedByUser = jdbc.queryForObject("""
             SELECT COALESCE(SUM(qty), 0)::integer FROM reservations
             WHERE user_id = ? AND store_id = ? AND product_id = ?
-              AND (status = 'CONFIRMED' OR (status = 'HELD' AND expires_at > clock_timestamp()))
+              AND status = 'HELD' AND expires_at > clock_timestamp()
             """, Integer.class, userId, storeId, productId);
-        if (reservedByUser != null && reservedByUser + qty > MAX_RESERVATION_QTY) {
+        if (reservedByUser != null && reservedByUser.longValue() + qty > MAX_RESERVATION_QTY) {
             throw new PurchaseLimitException();
         }
         int updated = jdbc.update("""

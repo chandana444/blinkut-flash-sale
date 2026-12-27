@@ -89,12 +89,33 @@ class InventoryHttpSecurityTest extends HttpSecuritySupport {
                 Map.of("X-Service-Key", "wrong"), "{}").statusCode()).isEqualTo(401);
             assertThat(request("GET", prefix + "/restock/suggestions", Map.of(), null).statusCode()).isEqualTo(401);
         }
+        assertThat(request("POST", "/internal/events/replay", Map.of(), "{\"action\":\"republish\"}").statusCode())
+            .isEqualTo(401);
+        assertThat(request("GET", "/internal/events/dead-letters", Map.of(), null).statusCode()).isEqualTo(401);
         assertThat(request("GET", "/internal%3Bprobe/reservations/" + id, Map.of(), null).statusCode())
             .isIn(400, 401, 404);
         var key = Map.of("X-Service-Key", "test-service-key");
+        assertThat(request("POST", "/internal/events/replay", key, "{\"action\":\"republish\"}").statusCode())
+            .isEqualTo(200);
+        assertThat(request("GET", "/internal/events/dead-letters", key, null).statusCode()).isEqualTo(200);
         assertThat(request("GET", "/internal;probe/reservations/" + id, key, null).statusCode()).isEqualTo(200);
         assertThat(request("POST", "/internal;probe/reservations/" + id + "/confirm", key, "{}").statusCode())
             .isEqualTo(200);
+    }
+
+    @Test
+    void overlongReservationIdempotencyKeyReturnsBadRequest() throws Exception {
+        String store = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO inventory (store_id, product_id, available) VALUES (?, 'milk', 2)", store);
+        var user = tokens.createUser();
+        String body = "{\"store_id\":\"" + store + "\",\"product_id\":\"milk\",\"qty\":1}";
+
+        var response = request("POST", "/api/cart/reserve",
+            Map.of("Authorization", "Bearer " + user.token(), "Idempotency-Key", "x".repeat(201)), body);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT available FROM inventory WHERE store_id = ? AND product_id = 'milk'",
+            Integer.class, store)).isEqualTo(2);
     }
 
     @Test

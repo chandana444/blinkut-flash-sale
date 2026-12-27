@@ -35,8 +35,8 @@ public class TrafficProtection {
           local sequence = redis.call('INCR', KEYS[3])
           redis.call('ZADD', KEYS[1], sequence, member)
         end
-        redis.call('ZADD', KEYS[2], now + 10000, member)
-        for i = 1, 3 do redis.call('PEXPIRE', KEYS[i], 20000) end
+        redis.call('ZADD', KEYS[2], now + 2000, member)
+        for i = 1, 3 do redis.call('PEXPIRE', KEYS[i], 5000) end
         local rank = redis.call('ZRANK', KEYS[1], member)
         local used = tonumber(redis.call('GET', KEYS[4]) or '0')
         local remaining = tonumber(ARGV[2]) - used

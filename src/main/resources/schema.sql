@@ -25,6 +25,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS reservations_user_idempotency_idx
     ON reservations (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS reservations_held_expiry_idx
     ON reservations (expires_at, id) WHERE status = 'HELD';
+CREATE INDEX IF NOT EXISTS reservations_customer_held_idx
+    ON reservations (user_id, store_id, product_id, expires_at) WHERE status = 'HELD';
 
 CREATE TABLE IF NOT EXISTS purchase_orders (
     id UUID PRIMARY KEY,
