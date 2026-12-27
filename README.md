@@ -2,6 +2,12 @@
 
 Java 17 and Spring Boot backend for the Scale round. Day 1 provides service processes, local infrastructure and transactional reservations.
 
+## API reference
+
+The [OpenAPI 3.0 specification](openapi.yaml) documents the service endpoints,
+authentication headers and response formats. To browse it interactively, import
+the YAML file into [Swagger Editor](https://editor.swagger.io/).
+
 ## Run locally
 
 Install Docker Desktop and start its engine. Run `EVAL_ENABLED=true docker compose up --build -d` for the local evaluation endpoint. The flag defaults to false. Local evaluation requests require the `X-Eval-Key` header, using `local-development-eval-key` with the default Compose configuration. For other deployments, set `EVAL_ACCESS_KEY_HASH` to the lowercase SHA-256 hash of a private key and send the original key in that header.
