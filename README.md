@@ -6,7 +6,10 @@ Java 17 and Spring Boot backend for the Scale round. Day 1 provides service proc
 
 The [OpenAPI 3.0 specification](openapi.yaml) documents the service endpoints,
 authentication headers and response formats. To browse it interactively, import
-the YAML file into [Swagger Editor](https://editor.swagger.io/).
+the YAML file into [Swagger Editor](https://editor.swagger.io/). Swagger Editor
+is useful for viewing the contract, but browser CORS rules may block its
+requests to the Render services. Import the same YAML into Postman to send live
+requests.
 
 ## Run locally
 
