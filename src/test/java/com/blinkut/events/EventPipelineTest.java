@@ -1,14 +1,17 @@
 package com.blinkut.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blinkut.inventory.InventoryService;
 import com.blinkut.catalog.CatalogCache;
 import com.blinkut.auth.TokenCache;
 import com.blinkut.auth.TokenInvalidation;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -49,6 +52,17 @@ class EventPipelineTest {
     @Autowired TransactionTemplate transaction;
     @Autowired com.blinkut.traffic.RejectionMetrics rejections;
     @Autowired TokenCache tokenCache;
+    @Autowired MeterRegistry metrics;
+
+    @BeforeEach
+    void resetPipelineState() {
+        streams.delete(OutboxPublisher.STREAM);
+        jdbc.update("DELETE FROM stream_cursors");
+        jdbc.update("DELETE FROM consumed_events");
+        jdbc.update("DELETE FROM dead_letter_events");
+        jdbc.update("DELETE FROM outbox");
+        jdbc.update("DELETE FROM catalog_stock");
+    }
 
     @Test
     void redisInvalidationClearsLocalTokenCache() throws Exception {
@@ -73,7 +87,7 @@ class EventPipelineTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox", Integer.class)).isEqualTo(2);
 
         OutboxPublisher publisher = new OutboxPublisher(jdbc, streams);
-        EventConsumer catalog = new EventConsumer(jdbc, streams, mapper, cache, "catalog");
+        EventConsumer catalog = new EventConsumer(jdbc, streams, mapper, cache, "catalog", metrics);
         transaction.executeWithoutResult(status -> publisher.publish());
         transaction.executeWithoutResult(status -> catalog.consume());
         assertThat(catalogStock(store)).isEqualTo(5);
@@ -93,6 +107,49 @@ class EventPipelineTest {
         });
         transaction.executeWithoutResult(status -> catalog.consume());
         assertThat(catalogStock(store)).isEqualTo(5);
+    }
+
+    @Test
+    void consumerCrashBeforeCommitReplaysTheUncommittedEvent() {
+        String store = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO inventory (store_id, product_id, available) VALUES (?, 'milk', 5)", store);
+        inventory.reserve(store, "milk", 2, "customer");
+        OutboxPublisher publisher = new OutboxPublisher(jdbc, streams);
+        EventConsumer catalog = new EventConsumer(jdbc, streams, mapper, cache, "catalog", metrics);
+        transaction.executeWithoutResult(status -> publisher.publish());
+
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            catalog.consume();
+            throw new SimulatedConsumerCrash();
+        })).isInstanceOf(SimulatedConsumerCrash.class);
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM catalog_stock WHERE store_id = ?", Integer.class, store)).isZero();
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM consumed_events WHERE consumer = 'catalog'", Integer.class)).isZero();
+
+        transaction.executeWithoutResult(status -> catalog.consume());
+        assertThat(catalogStock(store)).isEqualTo(3);
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM consumed_events WHERE consumer = 'catalog'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void poisonEventIsDeadLetteredAndDoesNotBlockLaterEvents() {
+        streams.opsForStream().add(OutboxPublisher.STREAM, java.util.Map.of("event", "{broken-json"));
+        String store = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO inventory (store_id, product_id, available) VALUES (?, 'milk', 4)", store);
+        inventory.reserve(store, "milk", 1, "customer");
+        OutboxPublisher publisher = new OutboxPublisher(jdbc, streams);
+        EventConsumer catalog = new EventConsumer(jdbc, streams, mapper, cache, "catalog", metrics);
+        transaction.executeWithoutResult(status -> publisher.publish());
+
+        transaction.executeWithoutResult(status -> catalog.consume());
+
+        assertThat(catalogStock(store)).isEqualTo(3);
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM dead_letter_events WHERE consumer = 'catalog'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM consumed_events WHERE consumer = 'catalog'", Integer.class)).isEqualTo(1);
     }
 
     @Test
@@ -116,4 +173,6 @@ class EventPipelineTest {
         return jdbc.queryForObject(
             "SELECT available FROM catalog_stock WHERE store_id = ? AND product_id = 'milk'", Integer.class, store);
     }
+
+    private static final class SimulatedConsumerCrash extends RuntimeException {}
 }

@@ -46,7 +46,8 @@ The current services share a PostgreSQL instance for local development. Notifica
   transaction as inventory and order changes.
 - `catalog_stock` is the catalog read projection. `stream_cursors` and
   `consumed_events` track ordered, idempotent consumer progress. `notifications`
-  is unique by event ID.
+  is unique by event ID. `dead_letter_events` retains malformed or unsupported
+  stream messages with the affected consumer and Redis stream ID.
 
 ## Trade-offs
 
@@ -90,6 +91,17 @@ Each consumer locks its cursor row and commits its cursor, event IDs and
 projection changes together. Catalog updates accept only newer versions.
 Notification rows are unique by event ID. Retained outbox records and the
 replay script support recovery. Redis uses an append-only volume locally.
+
+Malformed or unsupported event messages are stored in `dead_letter_events` in
+the same transaction that advances the consumer cursor. A database error rolls
+back both operations so the event remains eligible for retry. Operators can
+inspect the dead-letter rows and replay an event after correcting its payload
+or deploying a consumer fix. The integration test simulates a process crash
+after projection work but before the transaction commits, then verifies that
+the event is applied after retry. The local
+`scripts/chaos-notification-recovery.sh` test also SIGKILLs the notification
+service while an event is queued, restarts it and verifies delivery. This is a
+local recovery check and does not restart a deployed container.
 
 ## Traffic and observability
 

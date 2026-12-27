@@ -69,6 +69,15 @@ CREATE TABLE IF NOT EXISTS consumed_events (
     event_id UUID NOT NULL,
     PRIMARY KEY (consumer, event_id)
 );
+CREATE TABLE IF NOT EXISTS dead_letter_events (
+    consumer TEXT NOT NULL,
+    stream_id TEXT NOT NULL,
+    event_id UUID,
+    event_payload TEXT NOT NULL,
+    error TEXT NOT NULL,
+    failed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (consumer, stream_id)
+);
 CREATE TABLE IF NOT EXISTS notifications (
     event_id UUID PRIMARY KEY,
     user_id TEXT NOT NULL,

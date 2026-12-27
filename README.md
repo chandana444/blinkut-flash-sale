@@ -43,7 +43,11 @@ With Docker running and Java 17 installed, run `mvn test`. Testcontainers starts
 The tests cover transactional reservations, HTTP authentication and admission
 limits, token revocation and cache invalidation, checkout failure and timeout
 paths, refunds, webhook signatures, event delivery, notification delivery and
-MCP authorization. Database integration tests use real PostgreSQL transactions.
+MCP authorization. Event-pipeline tests simulate a consumer crash before commit
+and verify that the event is processed after recovery. They also verify that a
+malformed event is dead-lettered without blocking later events. Database
+integration tests use real PostgreSQL transactions. Run the separate local
+consumer-kill check with `bash scripts/chaos-notification-recovery.sh`.
 
 ## Authentication
 
@@ -71,8 +75,11 @@ Reservation uses a conditional SQL update and inserts the hold in one transactio
   data model and trade-offs, and [`events/`](events/) for event schemas.
 - **M6–M7:** Deployed k6 reports, structured correlation logs, Prometheus/Grafana
   metrics and the checkout operations MCP endpoint are included.
-- **Good to have:** The event replay tool exists. There is no dedicated
-  dead-letter queue or consumer-kill chaos test.
+- **Good to have:** A durable dead-letter queue and replay command are included.
+  Run `bash scripts/chaos-notification-recovery.sh` with the local Compose stack
+  running to SIGKILL the notification consumer while an event is queued, restart
+  it and verify delivery. The integration suite also simulates a crash before
+  transaction commit and verifies recovery.
 - **Bonus:** Nearest-store fulfilment, restock suggestions and Kubernetes
   manifests are included. The Kubernetes manifests have not been deployed to a
   cluster.
@@ -81,7 +88,7 @@ Reservation uses a conditional SQL update and inserts the hold in one transactio
 
 AI assistance was used for initial scaffolding, design explanations, debugging,
 feature implementation, test writing, OpenAPI and README updates, and load-test
-analysis. Validation included the 33-test Maven suite, a live authenticated
+analysis. Validation included the 35-test Maven suite, live authenticated
 reservation-to-notification flow, and deployed 3,000-request load tests. The
 load-test reports are in `load-tests/` and document the measured limits and
 remaining performance constraints.
@@ -124,6 +131,15 @@ Run these commands from the project directory during local maintenance.
 If Redis data was lost, republish the retained outbox and reset cursors. Rebuild
 the catalog if its projection also needs reconstruction. A rebuild temporarily
 leaves catalog results incomplete. Event schemas live in `events/`.
+
+Malformed or unsupported events are retained in PostgreSQL's
+`dead_letter_events` table for each consumer. Database failures still roll back
+the consumer transaction so the event can be retried. List dead letters with
+`bash scripts/replay-events.sh dead-letter-list`. After fixing the event or
+deploying a consumer fix, replay it with
+`bash scripts/replay-events.sh replay-dead-letter <catalog|notification> <stream-id> [corrected-event.json]`.
+The replay command appends the event to Redis Streams and removes its original
+dead-letter row only after Redis accepts it.
 
 ## Traffic protection and monitoring
 
