@@ -26,7 +26,7 @@ requests.
 
 ## Run locally
 
-Install Docker Desktop and start its engine. Run `EVAL_ENABLED=true docker compose up --build -d` for the local evaluation endpoint. The flag defaults to false. Local evaluation requests require the `X-Eval-Key` header, using `local-development-eval-key` with the default Compose configuration. For other deployments, set `EVAL_ACCESS_KEY_HASH` to the lowercase SHA-256 hash of a private key and send the original key in that header.
+Install Docker Desktop and start its engine. The [`.env.example` file](.env.example) lists the local Compose settings you can override. Copy it to `.env` before changing any values. Evaluation is disabled by default. To enable the local evaluation endpoint, run `EVAL_ENABLED=true docker compose up --build -d`. Local evaluation requests require `X-Eval-Key: local-development-eval-key` with the default Compose configuration. The endpoint creates temporary test users and returns bearer tokens. There is no shared username or password.
 
 Check `curl http://localhost:8081/health`. Catalog is on 8082, checkout on 8083 and notification on 8084.
 
@@ -62,6 +62,20 @@ Internal inventory routes require the `X-Service-Key` header matching `SERVICE_K
 ## Progress
 
 Reservation uses a conditional SQL update and inserts the hold in one transaction. Checkout processes orders with a simulated payment worker. The notification worker consumes order events and stores messages. Reservation expiry runs every five seconds and returns held stock once. Internal confirm and release methods are available for the checkout integration. The outbox publishes inventory and order events to Redis Streams. Catalog reads a PostgreSQL projection updated by the event consumer. Traffic protection and monitoring are available through Compose.
+
+## Feature status against the brief
+
+- **M1–M5:** Service boundaries, OpenAPI contracts, event schemas, reservations,
+  checkout saga, outbox, idempotent consumers, replay scripts and traffic
+  protection are implemented. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the
+  data model and trade-offs, and [`events/`](events/) for event schemas.
+- **M6–M7:** Deployed k6 reports, structured correlation logs, Prometheus/Grafana
+  metrics and the checkout operations MCP endpoint are included.
+- **Good to have:** The event replay tool exists. There is no dedicated
+  dead-letter queue or consumer-kill chaos test.
+- **Bonus:** Nearest-store fulfilment, restock suggestions and Kubernetes
+  manifests are included. The Kubernetes manifests have not been deployed to a
+  cluster.
 
 ## AI usage
 

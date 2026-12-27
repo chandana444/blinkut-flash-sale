@@ -33,6 +33,40 @@ Run `EVAL_ENABLED=true docker compose up --build -d` from the project directory.
 
 The current services share a PostgreSQL instance for local development. Notification consumes order completion events and stores customer messages.
 
+## Data model
+
+- `inventory` stores available units by `(store_id, product_id)` and the current
+  inventory version.
+- `reservations` records quantity, owner, status and expiry. A held reservation
+  is confirmed after payment succeeds or released after failure or timeout.
+- `purchase_orders` stores one order per reservation, the user's idempotency
+  key, payment state, deadline and correlation ID. Webhook event IDs are
+  deduplicated in `payment_webhook_events`.
+- `outbox` stores event payloads and per-aggregate sequence numbers in the same
+  transaction as inventory and order changes.
+- `catalog_stock` is the catalog read projection. `stream_cursors` and
+  `consumed_events` track ordered, idempotent consumer progress. `notifications`
+  is unique by event ID.
+
+## Trade-offs
+
+PostgreSQL is the source of truth for stock. Conditional row updates prevent
+oversell, but many requests for the same store and product contend on one row.
+The per-process database admission limit protects the small database from a
+burst, at the cost of rejecting some requests. The deployed load run measured
+database admission as the main source of 429 responses, so the limit remains
+conservative.
+
+Redis Streams keeps the local stack simple and supports replay from the durable
+PostgreSQL outbox. Render's free Key Value can lose its stream on restart, so
+the outbox and replay scripts are needed to rebuild consumer state. Consumers
+deduplicate event IDs because a publisher can crash after sending an event and
+before marking it published.
+
+The mock payment worker makes checkout outcomes repeatable without a payment
+provider. Payment and inventory transitions are persisted and reconciled, but
+the deployment is a demonstration and does not provide real payment processing.
+
 ## Checkout saga
 
 Checkout stores one order per reservation and one idempotency key per user.

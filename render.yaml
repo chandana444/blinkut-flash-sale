@@ -6,7 +6,7 @@ envVarGroups:
       - key: SERVICE_KEY
         generateValue: true
       - key: WEBHOOK_SECRET
-        generateValue: true
+        value: whsec_aiopen_r2_test
 
 services:
   - type: keyvalue
