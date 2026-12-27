@@ -1,15 +1,44 @@
 openapi: 3.0.3
+servers:
+  - url: https://blinkut-demo-inventory.onrender.com
+    description: Deployed inventory service, also used for inventory evaluation APIs
 info:
   title: Blinkut Flash Sale
   version: 0.2.0
   description: >
-    API contract for the flash sale. Operations marked planned describe the
-    intended behavior and are awaiting implementation.
+    API contract for the implemented flash-sale services. Evaluation operations
+    are available only when evaluation is enabled on the target deployment.
 paths:
+  /health:
+    servers:
+      - url: https://blinkut-demo-inventory.onrender.com
+      - url: https://blinkut-demo-catalog.onrender.com
+      - url: https://blinkut-demo-checkout.onrender.com
+      - url: https://blinkut-demo-notification.onrender.com
+    get:
+      summary: Check service health
+      operationId: checkServiceHealth
+      description: Available on each service. The response includes the current service role.
+      security: []
+      responses:
+        '200':
+          description: Service is running
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, role]
+                properties:
+                  status: {type: string, enum: [UP]}
+                  role: {type: string, enum: [inventory, catalog, checkout, notification]}
   /api/stores/{storeId}/products:
+    servers:
+      - url: https://blinkut-demo-catalog.onrender.com
     get:
       summary: List products and available stock at a store
+      operationId: listStoreProducts
       x-implementation-status: implemented
+      security: []
       parameters:
         - $ref: '#/components/parameters/StoreId'
       responses:
@@ -24,8 +53,9 @@ paths:
   /api/cart/reserve:
     post:
       summary: Temporarily reserve stock
-      x-implementation-status: partial
-      description: Rate limiting and the 429 response are planned.
+      operationId: reserveStock
+      x-implementation-status: implemented
+      description: Creates a five-minute hold. Traffic protection can return a reasoned 429 response.
       security: [{bearerAuth: []}]
       requestBody:
         required: true
@@ -49,14 +79,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorMessage'
         '429':
-          description: Request shed due to load (planned)
+          description: Request limited by database admission, inflight capacity, per-user rate, or waiting-room admission.
           headers:
             Retry-After:
               description: Seconds to wait before retrying
               schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficLimitedError'
+        '503':
+          description: Traffic protection dependency is unavailable
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableError'
   /api/cart/reserve/nearest:
     post:
       summary: Reserve from the closest store with stock
+      operationId: reserveFromNearestStore
+      x-implementation-status: implemented
       security: [{bearerAuth: []}]
       requestBody:
         required: true
@@ -88,11 +133,25 @@ paths:
           description: Traffic limited
           headers:
             Retry-After:
-              schema: {type: integer}
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficLimitedError'
+        '503':
+          description: Traffic protection dependency is unavailable
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableError'
   /api/eval/stores:
     post:
       security: [{evaluationKey: []}]
       summary: Set a store location for evaluation
+      operationId: setEvaluationStoreLocation
       requestBody:
         required: true
         content:
@@ -112,6 +171,7 @@ paths:
     get:
       security: [{evaluationKey: []}]
       summary: Audit stock for an isolated load test
+      operationId: auditEvaluationStock
       parameters:
         - {in: query, name: store_id, required: true, schema: {type: string}}
         - {in: query, name: product_id, required: true, schema: {type: string}}
@@ -130,6 +190,7 @@ paths:
   /internal/restock/suggestions:
     get:
       summary: Suggest replenishment using recent confirmed sales
+      operationId: getRestockSuggestions
       security: [{serviceKey: []}]
       parameters:
         - {in: query, name: windowMinutes, schema: {type: integer, minimum: 1, maximum: 1440, default: 60}}
@@ -153,8 +214,11 @@ paths:
         '400': {description: Invalid time window}
         '401': {description: Invalid service key}
   /api/checkout:
+    servers:
+      - url: https://blinkut-demo-checkout.onrender.com
     post:
       summary: Create an order for a reservation
+      operationId: createCheckoutOrder
       x-implementation-status: implemented
       security: [{bearerAuth: []}]
       parameters:
@@ -188,14 +252,31 @@ paths:
           headers:
             Retry-After:
               schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficLimitedError'
+        '503':
+          description: Traffic protection or inventory dependency is unavailable
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableError'
   /api/payments/webhook:
+    servers:
+      - url: https://blinkut-demo-checkout.onrender.com
     post:
       summary: Receive a mock payment result
+      operationId: receivePaymentWebhook
       x-implementation-status: implemented
       description: >
         Verify HMAC-SHA256 using the raw request body and the timestamp joined
         with a period. Header format is t=<unix seconds>,v1=<hex digest>.
         Reject invalid or stale signatures. Duplicate events must be safe.
+      security: []
       parameters:
         - in: header
           name: X-Signature
@@ -212,8 +293,11 @@ paths:
         '400': {description: Invalid payment payload}
         '401': {description: Invalid or expired signature}
   /api/orders/{id}:
+    servers:
+      - url: https://blinkut-demo-checkout.onrender.com
     get:
       summary: Get the current status of an order
+      operationId: getOrderStatus
       x-implementation-status: implemented
       security: [{bearerAuth: []}]
       parameters:
@@ -228,10 +312,20 @@ paths:
         '400': {description: Invalid order ID}
         '401': {description: Missing or invalid bearer token}
         '404': {description: Order not found for this user}
+        '429':
+          description: Database admission limit reached
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficLimitedError'
   /api/eval/setup:
     post:
       security: [{evaluationKey: []}]
       summary: Seed test stock and issue test users
+      operationId: setupEvaluationStockAndUsers
       x-implementation-status: implemented
       description: Enabled only when EVAL_ENABLED is true. Sets available stock for the supplied store and product.
       requestBody:
@@ -266,8 +360,11 @@ paths:
         '400': {description: Invalid setup request}
         '404': {description: Evaluation setup disabled}
   /api/notifications:
+    servers:
+      - url: https://blinkut-demo-notification.onrender.com
     get:
       summary: List the current customer's notifications
+      operationId: listCustomerNotifications
       x-implementation-status: implemented
       security: [{bearerAuth: []}]
       responses:
@@ -284,9 +381,21 @@ paths:
                     order_id: {type: string, format: uuid}
                     message: {type: string}
         '401': {description: Missing or invalid bearer token}
+        '429':
+          description: Database admission limit reached
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficLimitedError'
   /internal/reservations/{id}:
+    servers:
+      - url: https://blinkut-demo-inventory.onrender.com
     get:
       summary: Look up a reservation for checkout
+      operationId: getInternalReservation
       x-implementation-status: implemented
       description: Returns the owner, lifecycle status and whether the expiry time is still in the future. A valid time alone does not mean the reservation is held.
       security: [{serviceKey: []}]
@@ -304,8 +413,11 @@ paths:
         '401': {description: Missing or invalid service key}
         '404': {description: Reservation not found}
   /internal/ops/mcp:
+    servers:
+      - url: https://blinkut-demo-checkout.onrender.com
     post:
       summary: Call the checkout operations MCP endpoint
+      operationId: callOperationsMcp
       x-implementation-status: implemented
       description: >
         Stateless JSON-RPC endpoint supporting initialize, ping, tools/list and
@@ -358,8 +470,11 @@ paths:
         '403': {description: Origin header is present}
         '500': {description: Internal processing error}
   /internal/reservations/{id}/confirm:
+    servers:
+      - url: https://blinkut-demo-inventory.onrender.com
     post:
       summary: Confirm an unexpired hold
+      operationId: confirmInternalReservation
       x-implementation-status: implemented
       security: [{serviceKey: []}]
       parameters:
@@ -380,8 +495,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorMessage'
   /internal/reservations/{id}/release:
+    servers:
+      - url: https://blinkut-demo-inventory.onrender.com
     post:
       summary: Release a held reservation
+      operationId: releaseInternalReservation
       x-implementation-status: implemented
       security: [{serviceKey: []}]
       parameters:
@@ -423,6 +541,20 @@ components:
       required: true
       schema: {type: string, format: uuid}
   schemas:
+    TrafficLimitedError:
+      type: object
+      required: [error, reason]
+      properties:
+        error: {type: string}
+        reason:
+          type: string
+          enum: [database_admission, inflight, user_rate, waiting_room]
+        queue_position: {type: integer, minimum: 1}
+    ServiceUnavailableError:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
     Product:
       type: object
       required: [product_id, available]
